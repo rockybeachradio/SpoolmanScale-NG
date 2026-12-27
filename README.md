@@ -3,14 +3,14 @@
 Details about everything added or improved can be found below and in the release notes.<br>
 <br>
 
-Branch with the changes: `slim-ui` – https://github.com/rockybeachradio/SpoolmanScale-NG/tree/slim-ui <br>
-This fork tracks upstream releases on `main` and merges updates into `slim-ui` as they arrive.<br>
+Default branch: `main` – https://github.com/rockybeachradio/SpoolmanScale-NG/tree/main <br>
+Upstream mirror branch: `upstream` – tracks `Niko11111/SpoolmanScale` (`main`) 1:1 so new upstream releases can be merged cleanly into `main`.<br>
 <br>
 
 # Simplified UI
 
 > [!NOTE]
-> **SpoolmanScale NG** ([rockybeachradio/SpoolmanScale-NG](https://github.com/rockybeachradio/SpoolmanScale-NG), branch `slim-ui`) builds on SpoolmanScale **v0.9.3** and adds a decluttered main display. Versions follow the upstream base version plus a suffix, e.g. `v0.9.3-slim.15`.
+> **SpoolmanScale NG** ([rockybeachradio/SpoolmanScale-NG](https://github.com/rockybeachradio/SpoolmanScale-NG), branch `main`) builds on SpoolmanScale **v0.9.3** and adds a decluttered main display. Versions follow the upstream base version plus a suffix, e.g. `v0.9.3-slim.15`.
 
 The **Slim layout** shows just two large cards on the 480×320 display: on the left *which spool* is on the scale, on the right *how much is left on it*. Everything else (details, location, drying, AMS …) is one tap on the left card or the gear icon away. A small **HH:MM clock** sits in the top centre of the header (hidden until the time is synced; switch it off under *Settings › System › Layout › Show clock*).
 
@@ -68,5 +68,40 @@ The **Slim layout** shows just two large cards on the 480×320 display: on the l
 
 [![Latest Slim release](https://img.shields.io/github/v/release/rockybeachradio/SpoolmanScale-NG?style=for-the-badge&color=28d49a&label=Slim%20release)](https://github.com/rockybeachradio/SpoolmanScale-NG/releases/latest)
 
+# Syncing & Merging Upstream Releases
+
+This repository uses two long-lived branches so upstream updates stay easy to merge:
+
+- **`main`** – **SpoolmanScale NG** (default branch, includes the Slim UI, Web Flasher and all NG improvements).
+- **`upstream`** – clean 1:1 mirror of `Niko11111/SpoolmanScale` (`main`), never modified directly.
+
+### Step-by-step: merging a new upstream release (e.g. `v0.9.4`)
+
+1. **Add the upstream remote once** (if not already configured):
+   ```bash
+   git remote add upstream https://github.com/Niko11111/SpoolmanScale.git
+   ```
+2. **Fetch upstream commits & tags and fast-forward the `upstream` mirror branch:**
+   ```bash
+   git fetch upstream --tags
+   git checkout upstream
+   git merge --ff-only upstream/main
+   git push origin upstream
+   ```
+3. **Merge the new upstream release tag into `main`:**
+   ```bash
+   git checkout main
+   git merge v0.9.4
+   ```
+   Resolve any merge conflicts in UI/settings files while keeping the Slim-UI changes and live **Slim ↔ Detail** switch intact.
+4. **Bump the version** in `src/app_config.h` using the upstream base version plus `-slim.<N>` (for example `v0.9.4-slim.1` for the first NG build on `v0.9.4`, or `v0.9.3-slim.<N+1>` for NG-only updates).
+5. **Build and run the layout fit check:**
+   ```bash
+   pio run
+   python3 tools/fit_check.py --gate
+   ```
+   Ensure **0 build errors** and **0 fit-check violations** across German, English and French.
+6. **Update Web Flasher & publish:** copy the new firmware binary into `webflasher/SpoolmanScale.bin` and `webflasher/versions/<version>.bin`, update `webflasher/manifest-<version>.json`, `index.html`, `manifest.json` and `version.json`, commit, tag `<version>`, push `main` + tag, and publish the GitHub Release with both `SpoolmanScale.bin` and the merged factory `.bin`.
+
 # Upstream Readme
-The original upstream README can be found on the `main` branch: https://github.com/rockybeachradio/SpoolmanScale-NG/tree/main
+The original upstream README can be found on the `upstream` branch: https://github.com/rockybeachradio/SpoolmanScale-NG/tree/upstream
