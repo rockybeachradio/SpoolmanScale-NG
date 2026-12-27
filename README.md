@@ -7,6 +7,37 @@ Default branch: `main` – https://github.com/rockybeachradio/SpoolmanScale-NG/t
 Upstream mirror branch: `upstream` – tracks `Niko11111/SpoolmanScale` (`main`) 1:1 so new upstream releases can be merged cleanly into `main`.<br>
 <br>
 
+# Installation
+
+- **First install / switching from the original:** open the dedicated [web flasher](https://rockybeachradio.github.io/SpoolmanScale-NG/) in Chrome/Edge and flash the scale over USB (do *not* erase memory, so your WiFi, backend and scale settings are kept). Alternatively, upload `SpoolmanScale.bin` from the [Releases](https://github.com/rockybeachradio/SpoolmanScale-NG/releases) page in the scale's web interface.
+- **Afterwards:** **Settings › System › Firmware Update** opens the GitHub update screen, which looks for the latest Slim version by itself.
+
+[![Latest Slim release](https://img.shields.io/github/v/release/rockybeachradio/SpoolmanScale-NG?style=for-the-badge&color=28d49a&label=Slim%20release)](https://github.com/rockybeachradio/SpoolmanScale-NG/releases/latest)
+
+# What's new?
+
+- **Headless WebUI Scale tab & live Diagnostics card** *(slim.16)* – full remote-display **Scale** tab (`/scale`) replicating both NG main cards in the browser (live net weight, Save, Tare, Set Full Spool, More Info, Unlink, Archive with tag release, Assign / Create Spool), plus a dedicated 6-row live **Diagnostics** card on the **Status** page.
+- **256 KB chunked WebUI OTA upload** *(slim.16)* – browser firmware uploads stream in 256 KB chunks with a live progress bar so updates succeed reliably behind reverse proxies like Nginx Proxy Manager without hitting body-size or 60 s timeout limits.
+- **Real WebUI password & full out-of-the-box WebUI** *(slim.16)* – supports real 4–64 character passwords configurable directly in WebUI Settings (with emergency one-tap disable kept on the scale display), and enables all WebUI gates by default on fresh installs.
+- **WebUI Settings & Layout/Theme catch-up** *(slim.16)* – added Display Brightness, Sound, Energy Timeouts, Language, and **Layout & Theme** (live **NG ↔ Detail** and **Show clock** switches) to the WebUI, renamed *Slim* to **NG** in Display Layout, rendered *Download JSON* as a proper button on its own Backup row, and added `-ng.N` OTA version comparison for seamless upgrades to `v0.9.3-ng.17+`.
+- **Streamlined Settings & System menus** *(slim.15)* – **Display**, **Sound** and **Layout** moved into **Settings › System**, and **Deep sleep**, **Dim** and **Screen off** now live together in a dedicated **Settings › System › Energy** screen with a uniform sub-screen header matching *Spools & Scale* and *System*. The empty *Display/Sound* tile was removed from the Settings hub and its slot is reserved for a future menu.
+- **Energy sliders: rightmost = Off** *(slim.15)* – **Dim display after**, **Screen off after** and **Deep sleep after** keep their full minute scales, with the **rightmost position** meaning **Off** (mapped to `0` in NVS for full backup/restore compatibility).
+- **Archive & NFC tag reuse improvements** *(slim.15)* – replaced the trash-can icon on Archive actions and confirmations with an archive folder icon, updated the tag-release message to *"The NFC tag can be reused."* (DE: *"Der NFC Tag kann erneut verwendet werden."*), added an **Archive** button right next to **Unlink** on the **More Info** screen, and removed the redundant bottom *Close* button from the **Weight Popup** so *Archive* and *Options* share equal width.
+- **Boot loop fixed for custom subdomains / hostnames** *(slim.14)* – with a domain in the device name (for example `spoolmanscale.mnet.menrath.net`) and a backend addressed by hostname/SLD instead of an IP address, the scale could reboot repeatedly right after Wi-Fi connected, stuck on the main screen with red *WiFi* and backend badges. Name lookups now use `lwip_getaddrinfo` instead of the Arduino core's `hostByName()`, which could clear the DNS cache without the network stack lock.
+- **Web flasher redesigned with version picker** *(slim.14)* – the [web flasher](https://rockybeachradio.github.io/SpoolmanScale-NG/) uses the graphite and blue look and adds a **Firmware version** dropdown to pick any Slim version from `v0.9.3-slim.1` on, with the newest selected by default.
+- **Lifting the spool leaves the *Spool by ID* flow** *(slim.13)* – lifting a tagless spool off the scale during *Spool by ID* or the *New / Copy* menu and lists returns to the start screen after the hold time. In the *New / Copy* menu the first tile reads **New from Filament** and wraps to two lines when needed.
+- **Top-centre HH:MM clock** *(slim.12)* – live clock on the Slim home screen once NTP is synced, toggleable under **Settings › System › Layout › Show clock**.
+- **New spool (maker & filament) & 5-tile New / Copy menu** *(slim.11)* – *New from Filament* tile for unknown NFC tags and tagless spools, *New from database* stays visible alongside active/archived spools, and the New / Copy menu closes when the spool is lifted.
+- **Compact Diagnostics screen** *(slim.8)* – under **Settings › System › Diagnostics**: live 1 s overview of Scale (net weight, raw, calibration), NFC reader & last UID, WiFi (SSID, IP, RSSI), active Backend, Free Heap / PSRAM, and System uptime / firmware version.
+- **Settings Backup & Restore (JSON)** *(slim.8)* – under **Web UI › Settings › System**: export all NVS settings as `spoolmanscale-backup.json` and restore them anytime (100% NVS-compatible with upstream).
+- **Consolidated 7-step Inter typography** *(slim.8)* – 7 Inter sizes (`12 · 14 · 16 · 18 · 22 · 28 · 48 px`, incl. French supplement) save ~280 KB Flash (~60.1% used) while keeping both Slim and Detail layouts proportional.
+- **Neutral Graphite colour scheme** *(slim.6)* – pure black / graphite surfaces (`#000000` / `#181B22` / `#2A2F3A`), `#3B82F6` blue accent, `#22C55E` green for active switches and *Save*, amber warnings, red errors, borderless blue `<` back arrows, and Inter typography.
+- **Hold time moved to Spools & Scale & scroll-protected sliders** *(slim.5)* – the **0–60 s** *Spool stays shown after lifting* slider lives under **Settings › Spools & Scale** right below *Location on removal*, and vertical list scrolling never accidentally changes a slider value.
+- **iOS-style toggle switches, neutral rows, simpler OTA & time zones** *(slim.4)* – compact `51×24` switches on every on/off row, direct GitHub Update screen with *Upload via web browser* button, calm **✓ Saved** feedback on screen 3, 250 ms anti-flicker debounce at 0 s hold time, and city-labelled UTC time zones.
+- **Slim / Detail live switch** – under **Settings › System › Layout**. Slim is the default; *Detail* restores the unchanged original display immediately without rebooting.
+- **German, English, French** – all Slim layout texts follow the scale's language, just like the original.
+- **Own updates** – the scale's update button and update check pull firmware directly from this repository.
+
 # Simplified UI
 
 > [!NOTE]
@@ -38,38 +69,11 @@ The **Slim layout** shows just two large cards on the 480×320 display: on the l
 | | |
 |---|---|
 | <img src="docs/slim-ui/05-settings-hub.png" width="360"><br>**Settings Hub** – three focused tiles (**Connection**, **Spools & Scale**, **System**), with the fourth slot cleanly reserved for a future menu. | <img src="docs/slim-ui/13-system-menu.png" width="360"><br>**Settings › System** – **Display**, **Energy**, **Sound** and **Layout** live directly inside *System* alongside Web, Firmware Update, Language, Info and Diagnostics, sharing the same clean sub-screen header. |
-| <img src="docs/slim-ui/09-settings-timeouts.png" width="360"><br>**Settings › System › Energy** – scroll-protected sliders for **Dim display after** (1–15 min), **Screen off after** (2–30 min) and **Deep sleep after** (3–120 min). Dragging any slider all the way to the **right** sets it to **Off** (keeping WiFi & backend online when Deep sleep is Off). | <img src="docs/slim-ui/07-settings-layout.png" width="360"><br>**Settings › System › Layout** – switch live between the **Slim** two-card main screen and **Detail**, the unchanged original display. The **Show clock** switch below turns the top-centre clock of the Slim screen on or off. |
+| <img src="docs/slim-ui/09-settings-timeouts.png" width="360"><br>**Settings › System › Energy** – scroll-protected sliders for **Dim display after** (1–15 min), **Screen off after** (2–30 min) and **Deep sleep after** (3–120 min). Dragging any slider all the way to the **right** sets it to **Off** (keeping WiFi & backend online when Deep sleep is Off). | <img src="docs/slim-ui/07-settings-layout.png" width="360"><br>**Settings › System › Layout** – switch live between the **NG** two-card main screen and **Detail**, the unchanged original display. The **Show clock** switch below turns the top-centre clock of the Slim screen on or off. |
 | <img src="docs/slim-ui/08-settings-switches-slider.png" width="360"><br>**iOS-style switches and the hold-time slider** (*Settings › Spools & Scale*) – every on/off option has a switch on the right of its row (here *Location on removal* with its **?** help circle). Right below sits the **0–60 s** slider *Spool stays shown after lifting*. | <img src="docs/slim-ui/10-github-update.png" width="360"><br>**Firmware Update → GitHub Update** – tapping *Firmware Update* under *System* opens **GitHub Update** directly and **automatically checks GitHub** for a new version as soon as WiFi is up. *Check for Updates* sits side by side with **Upload via web browser**, and the *Auto check* / *Pre-release* options below are iOS-style switches. |
 | <img src="docs/slim-ui/16-diagnostics.png" width="360"><br>**Settings › System › Diagnostics** – a compact live overview, refreshed every second (green **Live** pill in the header), with one status row each for **Scale** (net weight, raw reading and calibration factor), **NFC Reader** (ready or offline, plus the last UID read), **WiFi** (signal strength, SSID and IP address), **Backend** (online or offline, with the backend name and host), **Memory** (free heap, its minimum and free PSRAM) and **System** (uptime, firmware version, CPU clock and reset reason). A coloured dot and badge on each row show at a glance whether everything is healthy. In addition, the main screen automatically shows a diagnosis banner when it detects a problem such as a missing scale or NFC reader, an inverted or unstable load cell or a zero point that is off; tapping the banner opens a popup that explains the cause and how to fix it. | |
 
-# What's new?
-
-- **Streamlined Settings & System menus** *(slim.15)* – **Display**, **Sound** and **Layout** moved into **Settings › System**, and **Deep sleep**, **Dim** and **Screen off** now live together in a dedicated **Settings › System › Energy** screen with a uniform sub-screen header matching *Spools & Scale* and *System*. The empty *Display/Sound* tile was removed from the Settings hub and its slot is reserved for a future menu.
-- **Energy sliders: rightmost = Off** *(slim.15)* – **Dim display after**, **Screen off after** and **Deep sleep after** keep their full minute scales, with the **rightmost position** meaning **Off** (mapped to `0` in NVS for full backup/restore compatibility).
-- **Archive & NFC tag reuse improvements** *(slim.15)* – replaced the trash-can icon on Archive actions and confirmations with an archive folder icon, updated the tag-release message to *"The NFC tag can be reused."* (DE: *"Der NFC Tag kann erneut verwendet werden."*), added an **Archive** button right next to **Unlink** on the **More Info** screen, and removed the redundant bottom *Close* button from the **Weight Popup** so *Archive* and *Options* share equal width.
-- **Boot loop fixed for custom subdomains / hostnames** *(slim.14)* – with a domain in the device name (for example `spoolmanscale.mnet.menrath.net`) and a backend addressed by hostname/SLD instead of an IP address, the scale could reboot repeatedly right after Wi-Fi connected, stuck on the main screen with red *WiFi* and backend badges. Name lookups now use `lwip_getaddrinfo` instead of the Arduino core's `hostByName()`, which could clear the DNS cache without the network stack lock.
-- **Web flasher redesigned with version picker** *(slim.14)* – the [web flasher](https://rockybeachradio.github.io/SpoolmanScale-NG/) uses the graphite and blue look and adds a **Firmware version** dropdown to pick any Slim version from `v0.9.3-slim.1` on, with the newest selected by default.
-- **Lifting the spool leaves the *Spool by ID* flow** *(slim.13)* – lifting a tagless spool off the scale during *Spool by ID* or the *New / Copy* menu and lists returns to the start screen after the hold time. In the *New / Copy* menu the first tile reads **New from Filament** and wraps to two lines when needed.
-- **Top-centre HH:MM clock** *(slim.12)* – live clock on the Slim home screen once NTP is synced, toggleable under **Settings › System › Layout › Show clock**.
-- **New spool (maker & filament) & 5-tile New / Copy menu** *(slim.11)* – *New from Filament* tile for unknown NFC tags and tagless spools, *New from database* stays visible alongside active/archived spools, and the New / Copy menu closes when the spool is lifted.
-- **Compact Diagnostics screen** *(slim.8)* – under **Settings › System › Diagnostics**: live 1 s overview of Scale (net weight, raw, calibration), NFC reader & last UID, WiFi (SSID, IP, RSSI), active Backend, Free Heap / PSRAM, and System uptime / firmware version.
-- **Settings Backup & Restore (JSON)** *(slim.8)* – under **Web UI › Settings › System**: export all NVS settings as `spoolmanscale-backup.json` and restore them anytime (100% NVS-compatible with upstream).
-- **Consolidated 7-step Inter typography** *(slim.8)* – 7 Inter sizes (`12 · 14 · 16 · 18 · 22 · 28 · 48 px`, incl. French supplement) save ~280 KB Flash (~60.1% used) while keeping both Slim and Detail layouts proportional.
-- **Neutral Graphite colour scheme** *(slim.6)* – pure black / graphite surfaces (`#000000` / `#181B22` / `#2A2F3A`), `#3B82F6` blue accent, `#22C55E` green for active switches and *Save*, amber warnings, red errors, borderless blue `<` back arrows, and Inter typography.
-- **Hold time moved to Spools & Scale & scroll-protected sliders** *(slim.5)* – the **0–60 s** *Spool stays shown after lifting* slider lives under **Settings › Spools & Scale** right below *Location on removal*, and vertical list scrolling never accidentally changes a slider value.
-- **iOS-style toggle switches, neutral rows, simpler OTA & time zones** *(slim.4)* – compact `51×24` switches on every on/off row, direct GitHub Update screen with *Upload via web browser* button, calm **✓ Saved** feedback on screen 3, 250 ms anti-flicker debounce at 0 s hold time, and city-labelled UTC time zones.
-- **Slim / Detail live switch** – under **Settings › System › Layout**. Slim is the default; *Detail* restores the unchanged original display immediately without rebooting.
-- **German, English, French** – all Slim layout texts follow the scale's language, just like the original.
-- **Own updates** – the scale's update button and update check pull firmware directly from this repository.
-
-# Installation
-
-- **First install / switching from the original:** open the dedicated [web flasher](https://rockybeachradio.github.io/SpoolmanScale-NG/) in Chrome/Edge and flash the scale over USB (do *not* erase memory, so your WiFi, backend and scale settings are kept). Alternatively, upload `SpoolmanScale.bin` from the [Releases](https://github.com/rockybeachradio/SpoolmanScale-NG/releases) page in the scale's web interface.
-- **Afterwards:** **Settings › System › Firmware Update** opens the GitHub update screen, which looks for the latest Slim version by itself.
-
-[![Latest Slim release](https://img.shields.io/github/v/release/rockybeachradio/SpoolmanScale-NG?style=for-the-badge&color=28d49a&label=Slim%20release)](https://github.com/rockybeachradio/SpoolmanScale-NG/releases/latest)
-
-## Web Interface
+# Web Interface
 
 The built-in WebUI is enabled out of the box after installation (Settings, Maintenance, and Status are immediately available) and can be protected with a **real password** (4–64 printable characters: letters, digits, symbols). If you ever forget the WebUI password, you can always disable it directly on the scale's touchscreen under *Settings › System › Web Interface*.
 
@@ -79,14 +83,8 @@ The built-in WebUI is enabled out of the box after installation (Settings, Maint
 | <img src="docs/webui/03-settings-system.png" width="420"><br>**Settings › Display, Energy, Password & Backup** – full browser control for **Display Brightness**, **Sound**, **UI Colour Gain**, **Energy Timeouts** (Dim, Screen Off, Deep Sleep with rightmost = Off), **Language**, **Web Password** management, and **JSON Settings Backup / Restore** with a dedicated *Download JSON* button on its own row. | <img src="docs/webui/04-layout-theme.png" width="420"><br>**Settings › Layout & Theme** – live **NG ↔ Detail** display layout switcher and **Show clock (HH:MM)** toggle right above the colour theme picker, with a clear note that colour themes apply to the WebUI and the display in *Detail* mode. |
 | <img src="docs/webui/05-firmware-chunked-ota.png" width="420"><br>**Firmware › 256 KB Chunked OTA Upload** – browser firmware uploads are sliced into 256 KB chunks with a live progress bar and byte counter so updates succeed reliably even behind reverse proxies like **Nginx Proxy Manager** (no 1 MB body-limit or 60 s timeout failures). | |
 
-## What's new in `v0.9.3-slim.16`
-
-- **Seamless `-ng.` OTA transition:** `version_compare` now ranks `-ng.N` above `-slim.N`, so scales running `v0.9.3-slim.16` will automatically discover and OTA-update to `v0.9.3-ng.17` and future NG releases.
-- **256 KB Chunked WebUI OTA Upload:** Reverse-proxy-safe chunked upload (`/api/ota/start`, `/api/ota/chunk`, `/api/ota/finish`, `/api/ota/abort`) with live progress bar and LVGL overlay.
-- **Headless Scale Tab (`/scale`):** Full remote-display two-card UI with live weight, Save, Tare, Set Full Spool, More Info, Unlink, Archive (with NFC tag release), and Assign / Create Spool.
-- **Real WebUI Password & Full Out-of-the-Box WebUI:** 4–64 character passwords configurable directly in WebUI Settings, one-tap emergency disable on the scale display, and all WebUI gates enabled by default on fresh installs.
-- **WebUI Settings & Status Overhaul:** Added Display Brightness, Sound, Energy Timeouts, Language, Layout & Theme (live NG/Detail + clock), dedicated live Diagnostics card on Status, and fixed Backup *Download JSON* button + layout.
-- **Display Layout Label:** Renamed **Slim** to **NG** under *Settings › System › Layout*.
+# Upstream Readme
+The original upstream README can be found on the `upstream` branch: https://github.com/rockybeachradio/SpoolmanScale-NG/tree/upstream
 
 # Syncing & Merging Upstream Releases
 
@@ -122,6 +120,3 @@ This repository uses two long-lived branches so upstream updates stay easy to me
    ```
    Ensure **0 build errors** and **0 fit-check violations** across German, English and French.
 6. **Update Web Flasher & publish:** copy the new firmware binary into `webflasher/SpoolmanScale.bin` and `webflasher/versions/<version>.bin`, update `webflasher/manifest-<version>.json`, `index.html`, `manifest.json` and `version.json`, commit, tag `<version>`, push `main` + tag, and publish the GitHub Release with both `SpoolmanScale.bin` and the merged factory `.bin`.
-
-# Upstream Readme
-The original upstream README can be found on the `upstream` branch: https://github.com/rockybeachradio/SpoolmanScale-NG/tree/upstream
