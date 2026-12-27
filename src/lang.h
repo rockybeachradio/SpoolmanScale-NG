@@ -2331,6 +2331,9 @@ enum StringID {
   STR_SYS_ENERGY_SUB,             // System > Energy menu row subtitle
   STR_SYS_LAYOUT_SUB,             // System > Layout menu row subtitle
   STR_SLIDER_OFF,                 // Timeout slider rightmost Off label
+  STR_BUSY_CREATING,              // Busy overlay while creating a spool
+  STR_BUSY_ARCHIVING,             // Busy overlay while archiving a spool
+  STR_BUSY_RELEASING,             // Busy overlay while releasing an NFC tag
   STR_COUNT
 };
 

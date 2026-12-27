@@ -172,9 +172,7 @@ String webShellHeader() {
   h += F("<div class='head'><div class='mark'>"
          "<img src='/logo.jpg' width='52' height='52' alt='SpoolmanScale'></div><div>"
          "<div class='wordmark'>Spoolman<span>Scale</span></div>"
-         "<div class='subline'>");
-  h += FW_VERSION;
-  h += F(" &nbsp;&middot;&nbsp; ESP32-S3</div></div>");
+         "</div>");
 
   if (wifi_ok) {
     char alt[48];
@@ -257,13 +255,8 @@ String webShellLinks() {
     " 0 0024 12.5C24 5.87 18.63.5 12 .5z"
     SVG_END "GitHub</a>"
 
-    "<a href='" DOCS_URL "' target='_blank' rel='noopener'>"
-    SVG_OPEN
-    "M4 4.5A2.5 2.5 0 016.5 2H20v18H6.5A2.5 2.5 0 004 22V4.5zm2.5-.5a.5.5 0 00"
-    "-.5.5V18a4.5 4.5 0 01.5 0H18V4H6.5z"
-    SVG_END);
-  h += T(STR_QR_DOCS_TITLE);
-  h += F("</a></div>");
+  );
+  h += F("</div>");
   return h;
 }
 
@@ -286,41 +279,6 @@ String webShellLinks() {
 //
 // A page left out because it does not apply to this device is not listed: it
 // is absent, not switched off, and no switch would bring it back.
-static String webShellGateNote() {
-  String closed;
-  for (size_t i = 0; i < WEB_PAGE_COUNT; i++) {
-    const WebPage &p = *WEB_PAGES[i];
-    if (p.applies && !p.applies()) continue;
-    // Named through its parent, as in the strip: same gate, one name.
-    if (webPageNavParent(p)) continue;
-    if (webGateOpen(p.gate)) continue;
-    if (closed.length()) closed += F(", ");
-    closed += webPageLabel(p);
-  }
-
-  String n;
-  n.reserve(320);
-  n += F("<p class='foot'>");
-  if (closed.length()) {
-    n += closed;
-    n += ' ';
-    n += T(STR_W_FOOT_GATE_OFF);
-  } else {
-    n += T(STR_W_FOOT_GATE_ALL);
-  }
-  n += F(" <b>");
-  n += T(STR_W_OFF_PATH);
-  n += F("</b>.</p>");
-  return n;
-}
-
-// The two strings every page's script needs, assigned into the holder that
-// /app.js declares. Five pages used to open their script with the same
-// `const M={ok:...,err:...}`; a page that needs strings of its own still
-// declares them, it just no longer repeats these two.
-//
-// They cannot live in /app.js: that file is cached across languages, and the
-// device serves its pages in whichever one it is set to.
 String webShellJsStrings() {
   String s = F("WS.ok=");
   s += jsStr(T(STR_W_SAVED));
@@ -332,10 +290,7 @@ String webShellJsStrings() {
 
 String webShellFoot() {
   String f = webShellLinks();
-  f += webShellGateNote();
-  f += F("<p class='foot'>");
-  f += T(STR_W_DISCLAIMER);
-  f += F("</p></div></body></html>");     // closes .wrap
+  f += F("</div></body></html>");     // closes .wrap
   return f;
 }
 

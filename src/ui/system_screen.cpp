@@ -163,6 +163,10 @@ void buildSystemScreen() {
 
   // Ordered by how often it is reached, with the two that cannot be taken
   // back at the bottom behind their own styling.
+  lv_obj_t *row_fw =
+  addRow(list, LV_SYMBOL_DOWNLOAD, T(STR_BTN_FW_UPDATE), T(STR_BTN_FW_SUB),
+    [](lv_event_t *e){ logSD("BTN: System -> Firmware Update (GitHub Update)"); showOtaGithubScreen(); });
+
   addRow(list, LV_SYMBOL_IMAGE, T(STR_DISPLAY_TITLE), T(STR_SYS_DISPLAY_SUB),
     [](lv_event_t *e){ logSD("BTN: System -> Display"); showDisplaySubScreen(DISP_PAGE_DISPLAY); });
 
@@ -177,10 +181,6 @@ void buildSystemScreen() {
 
   addRow(list, LV_SYMBOL_WIFI, T(STR_WEB_TITLE), T(STR_BTN_WEB_SUB),
     [](lv_event_t *e){ logSD("BTN: System -> Web"); showWebScreen(); });
-
-  lv_obj_t *row_fw =
-  addRow(list, LV_SYMBOL_DOWNLOAD, T(STR_BTN_FW_UPDATE), T(STR_BTN_FW_SUB),
-    [](lv_event_t *e){ logSD("BTN: System -> Firmware Update (GitHub Update)"); showOtaGithubScreen(); });
 
   // What the screen holds, not the three languages: the room temperature's
   // unit only shows there with a climate sensor, so only then here.

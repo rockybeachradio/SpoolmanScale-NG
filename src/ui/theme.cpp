@@ -91,6 +91,11 @@ static const uint32_t PALETTES[UI_THEME_COUNT][PALETTE_SIZE] = {
 #include "ui/theme_palette.h"
 #undef UI_COLOUR
   },
+  {
+#define UI_COLOUR(name, dark, light, sm_dark, sm_light, fm_dark, fm_light, bb_dark, bb_light, sy_dark, sy_light, slim) slim,
+#include "ui/theme_palette.h"
+#undef UI_COLOUR
+  },
 };
 
 static const uint32_t SLIM_PALETTE[PALETTE_SIZE] = {
@@ -118,6 +123,7 @@ static const ThemeInfo THEMES[UI_THEME_COUNT] = {
   { "bambuddy_light", false },
   { "spooly_dark",    true  },
   { "spooly_light",   false },
+  { "ng_dark",        true  },
 };
 
 uint32_t uiShade(uint32_t colour, int step) {
@@ -207,6 +213,7 @@ const char* uiThemeFamilyName(UiThemeId id) {
 }
 
 UiThemeId uiThemeInFamily(UiThemeId id, bool dark) {
+  if (id == UI_THEME_NG_DARK) return dark ? UI_THEME_NG_DARK : UI_THEME_LIGHT;
   const uint8_t first = (uint8_t)(id < UI_THEME_COUNT ? id : UI_THEME_DARK) & ~1u;
   return (UiThemeId)(dark ? first : first + 1);
 }

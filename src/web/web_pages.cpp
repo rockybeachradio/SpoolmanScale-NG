@@ -23,8 +23,8 @@ extern const WebPage PAGE_THEME;
 // Three groups, by how often a page is opened: the inventory, what goes out
 // to a printer, and the device itself, set up once and serviced now and then.
 const WebPage* const WEB_PAGES[] = {
-  &PAGE_STATUS,
   &PAGE_SCALE_LIVE,
+  &PAGE_STATUS,
   &PAGE_DRYING,
   &PAGE_TAGS,
   &PAGE_SPOOLS,
@@ -43,6 +43,11 @@ const char* webPageLabel(const WebPage &p) { return p.label(); }
 
 bool webPageVisible(const WebPage &p) {
   if (p.applies && !p.applies()) return false;
+  if (&p == &PAGE_TAGS    && !webNavTabVisible(NAV_TAB_TAGS))    return false;
+  if (&p == &PAGE_SPOOLS  && !webNavTabVisible(NAV_TAB_SPOOLS))  return false;
+  if (&p == &PAGE_PRINTER && !webNavTabVisible(NAV_TAB_PRINTER)) return false;
+  if (&p == &PAGE_LABEL   && !webNavTabVisible(NAV_TAB_LABELS))  return false;
+  if (&p == &PAGE_DRYING  && !webNavTabVisible(NAV_TAB_DRYING))  return false;
   return webGateOpen(p.gate);
 }
 

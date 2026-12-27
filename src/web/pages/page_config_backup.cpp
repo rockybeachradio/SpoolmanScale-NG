@@ -73,6 +73,11 @@ void handleBackupExport(WebServer &srv) {
   while (res == ESP_OK) {
     nvs_entry_info_t info;
     nvs_entry_info(it, &info);
+    // Never export WebUI password/PIN in plaintext JSON backups
+    if (strcmp(info.key, "web_pass") == 0 || strcmp(info.key, "web_pin") == 0) {
+      res = nvs_entry_next(&it);
+      continue;
+    }
     JsonObject e = entries[info.key].to<JsonObject>();
 
     switch (info.type) {

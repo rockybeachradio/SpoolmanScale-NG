@@ -142,9 +142,17 @@ void handleConfirmPopupDeferredActions() {
     case CJ_TARE_VENDOR:
       storeTareJob(job);
       break;
-    case CJ_ARCHIVE:
-      if (patchArchiveSpool()) s_ask_free_tag_pending = true;
+    case CJ_ARCHIVE: {
+      uiBusyShow(T(STR_BUSY_ARCHIVING));
+      const bool ok = patchArchiveSpool();
+      if (ok) {
+        askFreeTag();
+        uiBusyHide();
+      } else {
+        uiBusyHide();
+      }
       break;
+    }
     case CJ_CAP_RAISE:
       // Order matters: the label first, so the weight that follows has room.
       // patchInitialWeight writes label and consumption together, which

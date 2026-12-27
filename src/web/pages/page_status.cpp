@@ -20,6 +20,7 @@
 #include "services/device_name.h"
 #include "services/diagnostics.h"
 #include "services/mdns_service.h"
+#include "services/ota_state.h"
 #include "services/partition_layout.h"
 #include "hardware/flash_log.h"
 #include "services/wifi_manager.h"
@@ -314,14 +315,24 @@ static String body() {
   h += F("</h2><div class='rows'>");
   if (wifi_ok) {
     h += row(T(STR_W_R_WIFI), htmlEsc(cfg_wifi_ssid) + signalBars());
-    h += row(T(STR_W_R_ADDRESS), wifiManagerLocalIP().toString(), true);
+    {
+      const String ip = wifiManagerLocalIP().toString();
+      h += row(T(STR_W_R_ADDRESS),
+               String("<a href='http://") + ip + "/' style='color:var(--accent);text-decoration:none'>" + ip + "</a>", true);
+    }
     // Both names when both apply: the DNS name is the one the network
     // serves, the mDNS name the one that works without it.
-    if (deviceDomain()[0] || mdnsRunning()) h += row(T(STR_W_R_NAME), deviceFqdn(), true);
+    if (deviceDomain()[0] || mdnsRunning()) {
+      const String fqdn = htmlEsc(deviceFqdn());
+      h += row(T(STR_W_R_NAME),
+               String("<a href='http://") + fqdn + "/' style='color:var(--accent);text-decoration:none'>" + fqdn + "</a>", true);
+    }
     if (deviceDomain()[0] && mdnsRunning()) {
       char m[DEVICE_FQDN_MAX + 1];
       deviceMdnsName(m, sizeof(m));
-      h += row(T(STR_W_R_MDNS), m, true);
+      const String md = htmlEsc(m);
+      h += row(T(STR_W_R_MDNS),
+               String("<a href='http://") + md + "/' style='color:var(--accent);text-decoration:none'>" + md + "</a>", true);
     }
     h += row(T(STR_W_R_GATEWAY), wifiManagerGatewayIP().toString(), true);
   } else {
@@ -424,6 +435,18 @@ static String body() {
       h += row(T(STR_W_R_DATA_AREA), htmlEsc(T(STR_W_S_NONE)));
     }
     h += row(T(STR_W_R_COREDUMP), pill(pl.has_coredump, STR_W_S_YES, STR_W_S_NO));
+    {
+      const uint32_t free_heap = ESP.getFreeHeap() / 1024U;
+      const uint32_t min_heap  = ESP.getMinFreeHeap() / 1024U;
+      const uint32_t free_ps   = ESP.getFreePsram();
+      char mbuf[64];
+      snprintf(mbuf, sizeof(mbuf), "%u KB (min %u KB)", (unsigned)free_heap, (unsigned)min_heap);
+      h += row(g_lang == LANG_DE ? "Heap frei" : (g_lang == LANG_FR ? "Heap libre" : "Free Heap"), htmlEsc(mbuf), true);
+      if (free_ps > 0) {
+        snprintf(mbuf, sizeof(mbuf), "%.2f MB", (double)free_ps / (1024.0 * 1024.0));
+        h += row(g_lang == LANG_DE ? "PSRAM frei" : (g_lang == LANG_FR ? "PSRAM libre" : "Free PSRAM"), htmlEsc(mbuf), true);
+      }
+    }
     if (!pl.current && FLASHER_HAS_CURRENT_LAYOUT) {
       // A block of its own with air around it: inline, it sat on the last row.
       h += F("<p class='hint' style='margin:14px 0 18px;line-height:1.6'>");
@@ -445,6 +468,32 @@ static String body() {
   h += row(T(STR_W_R_SCANS), String(scan_count));
   h += F("</div></div>");
 
+  // ---- firmware ---------------------------------------------------------
+  h += F("<div class='card'><h2>");
+  h += T(STR_W_C_FIRMWARE);
+  h += F("</h2><div class='rows'>");
+  h += row(T(STR_W_FW_INSTALLED), htmlEsc(FW_VERSION), true);
+  {
+    char esp_ver[64];
+    snprintf(esp_ver, sizeof(esp_ver), "%s (IDF %s)", ESP.getChipModel(), ESP.getSdkVersion());
+    h += row(g_lang == LANG_DE ? "ESP-Version" : (g_lang == LANG_FR ? "Version ESP" : "ESP Version"),
+             htmlEsc(esp_ver), true);
+  }
+  if (update_available && gh_latest_version[0]) {
+    String upd = F("<a href='/ota' class='pill ok' style='text-decoration:none'>");
+    upd += g_lang == LANG_DE ? F("Update verf&uuml;gbar: ")
+         : (g_lang == LANG_FR ? F("Mise &agrave; jour : ") : F("Update available: "));
+    upd += htmlEsc(gh_latest_version);
+    upd += F(" &rarr;</a>");
+    h += row(g_lang == LANG_DE ? "Update" : (g_lang == LANG_FR ? "Mise &agrave; jour" : "Update"), upd);
+  } else {
+    String ok = F("<span class='pill ok'>");
+    ok += g_lang == LANG_DE ? F("Aktuell") : (g_lang == LANG_FR ? F("&Agrave; jour") : F("Up to date"));
+    ok += F("</span>");
+    h += row(g_lang == LANG_DE ? "Update" : (g_lang == LANG_FR ? "Mise &agrave; jour" : "Update"), ok);
+  }
+  h += F("</div></div>");
+
   // ---- battery ----------------------------------------------------------
   // Only with a fuel gauge. It takes the left half of the row below the four
   // cards above, and the access card the right half; without one the access
@@ -463,11 +512,7 @@ static String body() {
   // tags being behind this one switch.
   h += row(T(STR_W_R_MAINT_GATE), pill(webMaintenanceEnabled(), STR_W_S_ON, STR_W_S_OFF, true));
   h += row(T(STR_W_R_PASSWORD),   pill(webHasPassword(), STR_W_S_SET, STR_W_S_NOTSET, true));
-  h += F("</div><p class='note'>");
-  h += T(STR_W_ACCESS_NOTE);
-  h += F(" <b>");
-  h += T(STR_W_OFF_PATH);
-  h += F("</b>.</p>");
+  h += F("</div>");
   if (!webHasPassword()) {
     // Said where the switches are shown, because that is the moment someone
     // turns a writing gate on and should know what it opens.
@@ -478,24 +523,6 @@ static String body() {
     h += F("</b>.</p>");
   }
   h += F("</div>");
-
-  // ---- diagnostics ------------------------------------------------------
-  h += F("<div class='card wide'><h2>");
-  if (g_lang == LANG_DE)      h += F("Diagnose");
-  else if (g_lang == LANG_FR) h += F("Diagnostic");
-  else                        h += F("Diagnostics");
-  h += F("</h2><style>"
-         ".dglist{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}"
-         ".dgrow{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:10px;"
-         "background:var(--surface-2);border:1px solid var(--line-soft)}"
-         ".dgtop{display:flex;align-items:center;gap:8px}"
-         ".dgdot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ink-3)}"
-         ".dgdot.ok{background:var(--good)}.dgdot.warn{background:var(--warn)}.dgdot.bad{background:var(--bad)}"
-         ".dgt{font-weight:600;font-size:13.5px;color:var(--ink)}"
-         ".dgb{margin-left:auto;font-size:12px;font-weight:600;color:var(--ink-soft)}"
-         ".dgb.ok{color:var(--good)}.dgb.warn{color:var(--warn)}.dgb.bad{color:var(--bad)}"
-         ".dgs{font-size:12px;color:var(--ink-soft);padding-left:16px}"
-         "</style><div class='dglist' id='dglist'></div></div>");
 
   // ---- device -----------------------------------------------------------
   h += F("<div class='card wide'><h2>");

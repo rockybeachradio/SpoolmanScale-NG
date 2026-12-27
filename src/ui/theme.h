@@ -58,6 +58,7 @@ enum UiThemeId : uint8_t {
   UI_THEME_BAMBUDDY_LIGHT = 7,
   UI_THEME_SPOOLY_DARK    = 8,
   UI_THEME_SPOOLY_LIGHT   = 9,
+  UI_THEME_NG_DARK        = 10,
   UI_THEME_COUNT
 };
 

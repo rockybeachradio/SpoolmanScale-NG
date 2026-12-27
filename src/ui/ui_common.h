@@ -163,6 +163,9 @@ void swatchPaintHex(lv_obj_t* obj, const char* hex);
 // they will be filed and, where the reading could not be taken as the
 // spool's, why. `tare_inherited` turns a reading too heavy for the empty
 // spool into the hint to check that inherited weight.
+void uiBusyShow(const char* text);
+void uiBusyHide();
+
 void spoolStartText(const SpoolStart& s, bool tare_inherited, char* out, size_t out_size);
 
 // A label of one line, as wide as its text up to `max_w` and ending in dots

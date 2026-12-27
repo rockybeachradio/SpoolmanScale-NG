@@ -26,6 +26,7 @@
 #include "hardware/fuel_gauge.h"
 #include "hardware/sd_logger.h"
 #include "hardware/sound.h"
+#include "ui/main_screen.h"
 #include "services/device_name.h"
 #include "services/list_limits.h"
 #include "services/mdns_service.h"
@@ -260,6 +261,50 @@ static void addLimitsCard(String &h) {
 
 // The battery's switch only on a scale that has had a fuel gauge: on every
 // other one it would be a setting for something that is not there.
+
+static void addLayoutCard(String &h) {
+  const bool slim = mainScreenSlim();
+  const bool clk  = mainScreenClockEnabled();
+  h += F("<style>"
+         ".ly-tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0 16px}"
+         "@media(max-width:560px){.ly-tiles{grid-template-columns:1fr}}"
+         ".ly-tile{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:16px 18px;"
+         "border-radius:12px;background:var(--surface-2);border:2px solid var(--line);color:var(--ink);"
+         "text-align:left;cursor:pointer;transition:border-color .15s,background .15s;white-space:normal}"
+         ".ly-tile:hover{border-color:var(--accent)}"
+         ".ly-tile[aria-pressed=true]{border-color:var(--accent);background:var(--accent-dim)}"
+         ".ly-tile b{font-size:16px;font-weight:700;color:var(--ink)}"
+         ".ly-tile span{font-size:12.5px;line-height:1.4;color:var(--ink-soft)}"
+         "</style>"
+         "<div class='card wide'><h2>");
+  h += T(STR_SLIM_LAYOUT_TAB);
+  h += F("</h2><div class='ly-tiles'>"
+         "<button type='button' class='ly-tile' id='ly-ng' aria-pressed='");
+  h += slim ? F("true") : F("false");
+  h += F("'><b>NG</b><span>");
+  if (g_lang == LANG_DE)      h += F("2 Karten, OLED-Schwarz, großes Nettogewicht");
+  else if (g_lang == LANG_FR) h += F("2 cartes, noir OLED, grand poids net");
+  else                        h += F("2 cards, OLED black, large net weight");
+  h += F("</span></button>"
+         "<button type='button' class='ly-tile' id='ly-dt' aria-pressed='");
+  h += slim ? F("false") : F("true");
+  h += F("'><b>");
+  h += T(STR_SLIM_MODE_DETAIL);
+  h += F("</b><span>");
+  if (g_lang == LANG_DE)      h += F("Klassische Detail-Ansicht mit Farb-Themes");
+  else if (g_lang == LANG_FR) h += F("Vue détaillée classique avec thèmes");
+  else                        h += F("Classic detailed view with colour themes");
+  h += F("</span></button></div>"
+         "<div class='field' style='margin-bottom:0'><label class='check'>"
+         "<span class='switch'><input type='checkbox' id='ly-clk'");
+  if (clk) h += F(" checked");
+  h += F("><i></i></span><b>");
+  h += T(STR_SLIM_CLOCK_TITLE);
+  h += F("</b></label><span class='hint'>");
+  h += T(STR_SLIM_CLOCK_SUB);
+  h += F("</span><span class='msg' id='ly-msg'></span></div></div>");
+}
+
 static void addDisplayCard(String &h) {
   int br = bright_normal;
   if (br < 10) br = 10;
@@ -577,6 +622,17 @@ static void addScript(String &h) {
          "function enLbl(el,mx){const v=+el.value;el.nextElementSibling.textContent=v>mx?EN_OFF:(v+' min');}"
          "$('br-b').addEventListener('click',()=>postFlash('/api/brightness',$('br').value,'br-s'));"
          "bindSwitch('snd','/api/sound');"
+         "function setLay(isNg){post('/api/layout',isNg?'1':'0').then(r=>{"
+         "if(r.ok){$('ly-ng').setAttribute('aria-pressed',isNg?'true':'false');"
+         "$('ly-dt').setAttribute('aria-pressed',isNg?'false':'true');}"
+         "flash('ly-msg',r.ok?WS.ok:WS.err,!r.ok,3500);});}"
+         "$('ly-ng').addEventListener('click',()=>setLay(true));"
+         "$('ly-dt').addEventListener('click',()=>setLay(false));"
+         "$('ly-clk').addEventListener('change',()=>{"
+         "const on=$('ly-clk').checked;"
+         "post('/api/clock',on?'1':'0').then(r=>{"
+         "if(!r.ok)$('ly-clk').checked=!on;"
+         "flash('ly-msg',r.ok?WS.ok:WS.err,!r.ok,3500);});});"
          "$('en-b').addEventListener('click',()=>{"
          "const d=+$('en-dim').value,o=+$('en-off').value,s=+$('en-slp').value;"
          "postFlash('/api/energy',JSON.stringify({dim:d>15?0:d,off:o>30?0:o,sleep:s>120?0:s}),'en-s');});"
@@ -612,6 +668,7 @@ static String body() {
   addLimitsCard(h);
   sectionClose(h);
   sectionOpen(h, "display", STR_TILE_DISPLAY, STR_W_SEC_DISPLAY_SUB);
+  addLayoutCard(h);
   addDisplayCard(h);
   addWakeCard(h);
   addEnergyCard(h);

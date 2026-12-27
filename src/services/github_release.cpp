@@ -71,6 +71,7 @@ static int ghApiAttempt(const String &url, String &body) {
   HTTPClient http;
   http.begin(client, url);
   http.addHeader("User-Agent", "SpoolmanScale-ESP32");
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setConnectTimeout(GH_API_TIMEOUT_MS);
   http.setTimeout(GH_API_TIMEOUT_MS);
   const int code = http.GET();

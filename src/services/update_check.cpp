@@ -114,6 +114,7 @@ static void runUpdateCheck() {
 
   http.addHeader("User-Agent", "SpoolmanScale-ESP32");
   http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setTimeout(HTTP_TIMEOUT_MS);
 
   int code = http.GET();

@@ -6,6 +6,7 @@
 #include "web/web_pages.h"
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <WebServer.h>
 
 #include "hardware/sd_logger.h"
@@ -105,46 +106,6 @@ static String body() {
   h += F("<div class='grid'>");
 
   // Display Layout card (NG <-> Detail + Header Clock), takes effect live.
-  {
-    const bool slim = mainScreenSlim();
-    const bool clk  = mainScreenClockEnabled();
-    h += F("<div class='card wide'><h2>");
-    h += T(STR_SLIM_LAYOUT_TAB);
-    h += F("</h2><div class='rows'><div class='row' style='align-items:center'><div><div class='clbl'>");
-    h += T(STR_SLIM_LAYOUT_CAPTION);
-    h += F("</div><div class='hint'>");
-    if (g_lang == LANG_DE)      h += F("NG (2 Karten, OLED-Schwarz) oder Detail (Original-Ansicht). Sofort aktiv ohne Neustart.");
-    else if (g_lang == LANG_FR) h += F("NG (2 cartes, noir OLED) ou Détail (vue d'origine). Actif aussitôt sans redémarrage.");
-    else                        h += F("NG (2 cards, OLED black) or Detail (original view). Applies immediately without reboot.");
-    h += F("</div></div><div class='cchips'>"
-           "<button type='button' class='cchip' id='ly-ng' aria-pressed='");
-    h += slim ? F("true") : F("false");
-    h += F("'>NG</button><button type='button' class='cchip' id='ly-dt' aria-pressed='");
-    h += slim ? F("false") : F("true");
-    h += F("'>");
-    h += T(STR_SLIM_MODE_DETAIL);
-    h += F("</button></div></div>"
-           "<div class='row' style='align-items:center'><div><div class='clbl'>");
-    h += T(STR_SLIM_CLOCK_TITLE);
-    h += F("</div><div class='hint'>");
-    h += T(STR_SLIM_CLOCK_SUB);
-    h += F("</div></div><label class='switch'><input type='checkbox' id='ly-clk'");
-    if (clk) h += F(" checked");
-    h += F("><i></i></label></div></div><span class='msg' id='ly-msg'></span>"
-           "<p class='hint' style='margin-top:10px'>");
-    if (g_lang == LANG_DE) {
-      h += F("Hinweis: Die Farb-Themes unten gelten für diese Weboberfläche und für das Display im <b>Detail</b>-Modus. "
-             "Im <b>NG</b>-Modus nutzt das Display seine feste tiefschwarze OLED-Palette.");
-    } else if (g_lang == LANG_FR) {
-      h += F("Remarque : les thèmes de couleur ci-dessous s'appliquent à cette interface web et à l'écran en mode <b>Détail</b>. "
-             "En mode <b>NG</b>, l'écran conserve sa palette noire OLED.");
-    } else {
-      h += F("Note: Colour themes below apply to this WebUI and to the display in <b>Detail</b> mode. "
-             "In <b>NG</b> mode the display uses its fixed OLED-black palette.");
-    }
-    h += F("</p></div>");
-  }
-
   h += F("<div class='card wide'><h2>");
   h += T(STR_W_C_THEME);
   h += F("</h2><p class='hint' style='margin-bottom:14px'>");
@@ -214,6 +175,37 @@ static String body() {
   h += T(STR_W_THEME_RESET);
   h += F("</button></div></div></div></div>");
 
+  // Dedicated Navigation Tabs visibility card (NVS-backed, applies live)
+  h += F("<div class='card wide'><h2>");
+  if (g_lang == LANG_DE)      h += F("Navigations-Reiter");
+  else if (g_lang == LANG_FR) h += F("Onglets de navigation");
+  else                        h += F("Navigation Tabs");
+  h += F("</h2><p class='hint' style='margin-bottom:12px'>");
+  if (g_lang == LANG_DE)      h += F("Optionale Reiter in der oberen Navigationsleiste ein- oder ausblenden.");
+  else if (g_lang == LANG_FR) h += F("Afficher ou masquer les onglets optionnels dans la barre supérieure.");
+  else                        h += F("Show or hide optional tabs in the top navigation bar.");
+  h += F("</p><div class='rows'>");
+  {
+    struct NavRow { WebNavTab id; const char *key; StringID label; };
+    const NavRow rows[NAV_TAB_COUNT] = {
+      { NAV_TAB_TAGS,    "tags",    STR_W_NAV_TAGS    },
+      { NAV_TAB_SPOOLS,  "spools",  STR_W_NAV_SPOOLS  },
+      { NAV_TAB_PRINTER, "printer", STR_W_NAV_PRINTER },
+      { NAV_TAB_LABELS,  "labels",  STR_W_NAV_LABEL   },
+      { NAV_TAB_DRYING,  "drying",  STR_W_NAV_DRYING  },
+    };
+    for (int i = 0; i < NAV_TAB_COUNT; i++) {
+      h += F("<div class='row' style='align-items:center'><span class='clbl'>");
+      h += T(rows[i].label);
+      h += F("</span><label class='switch'><input type='checkbox' class='navt' data-tab='");
+      h += rows[i].key;
+      h += F("'");
+      if (webNavTabVisible(rows[i].id)) h += F(" checked");
+      h += F("><i></i></label></div>");
+    }
+  }
+  h += F("</div><span class='msg' id='nav-msg'></span></div>");
+
   h += F("<div class='tbar' id='tbar'><button id='tapply' data-ic='pw' disabled>");
   h += T(STR_W_THEME_APPLY);
   h += F("</button><span class='tdirty'>");
@@ -242,6 +234,7 @@ static String body() {
   h += jsStr(T(STR_W_THEME_SPOOLY_DARK));
   h += F(",spooly_light:");
   h += jsStr(T(STR_W_THEME_SPOOLY_LIGHT));
+  h += F(",ng_dark:\"NG Dark\"");
   h += F("},active:");
   h += jsStr(T(STR_W_THEME_ACTIVE));
   h += F(",later:");
@@ -411,17 +404,12 @@ static String body() {
          "setTimeout(function(){location.reload();},9000);});});});"
          "getJson('/api/theme').then(function(d){if(d)render(d);"
          "else flash('tmsg',WS.err,true);});"
-         "function setLay(isNg){post('/api/layout',isNg?'1':'0').then(function(r){"
-         "if(r.ok){$('ly-ng').setAttribute('aria-pressed',isNg?'true':'false');"
-         "$('ly-dt').setAttribute('aria-pressed',isNg?'false':'true');}"
-         "flash('ly-msg',r.ok?WS.ok:WS.err,!r.ok,3500);});}"
-         "$('ly-ng').addEventListener('click',function(){setLay(true);});"
-         "$('ly-dt').addEventListener('click',function(){setLay(false);});"
-         "$('ly-clk').addEventListener('change',function(){"
-         "var on=$('ly-clk').checked;"
-         "post('/api/clock',on?'1':'0').then(function(r){"
-         "if(!r.ok)$('ly-clk').checked=!on;"
-         "flash('ly-msg',r.ok?WS.ok:WS.err,!r.ok,3500);});});"
+         "document.querySelectorAll('.navt').forEach(function(cb){"
+         "cb.addEventListener('change',function(){"
+         "var vis=cb.checked,tab=cb.dataset.tab;"
+         "post('/api/nav-tab',JSON.stringify({tab:tab,visible:vis})).then(function(r){"
+         "if(!r.ok){cb.checked=!vis;flash('nav-msg',WS.err,true,3500);return;}"
+         "flash('nav-msg',WS.ok,false,2500);setTimeout(function(){location.reload();},350);});});});"
          "</script>");
   return h;
 }
@@ -572,6 +560,29 @@ static void routes(WebServer &srv) {
     setMainScreenClockEnabled(on);
     logSDf("Web: header clock -> %s", on ? "ON" : "OFF");
     srv.send(200, "application/json", on ? "{\"ok\":true,\"v\":1}" : "{\"ok\":true,\"v\":0}");
+  });
+
+  srv.on("/api/nav-tab", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_THEME))) return;
+    JsonDocument doc;
+    if (deserializeJson(doc, srv.arg("plain")) != DeserializationError::Ok) {
+      srv.send(400, "application/json", "{\"ok\":false}");
+      return;
+    }
+    const char *tab = doc["tab"] | "";
+    const bool vis  = doc["visible"] | true;
+    WebNavTab id = NAV_TAB_COUNT;
+    if (strcmp(tab, "tags") == 0)         id = NAV_TAB_TAGS;
+    else if (strcmp(tab, "spools") == 0)  id = NAV_TAB_SPOOLS;
+    else if (strcmp(tab, "printer") == 0) id = NAV_TAB_PRINTER;
+    else if (strcmp(tab, "labels") == 0)  id = NAV_TAB_LABELS;
+    else if (strcmp(tab, "drying") == 0)  id = NAV_TAB_DRYING;
+    if (id == NAV_TAB_COUNT) {
+      srv.send(400, "application/json", "{\"ok\":false}");
+      return;
+    }
+    webSetNavTabVisible(id, vis);
+    srv.send(200, "application/json", "{\"ok\":true}");
   });
 
   srv.on("/api/theme/web", HTTP_POST, [&srv]() {

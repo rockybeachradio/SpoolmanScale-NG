@@ -33,6 +33,17 @@ void webSetMasterEnabled(bool on);
 void webSetConfigEnabled(bool on);
 void webSetMaintenanceEnabled(bool on);
 
+enum WebNavTab : uint8_t {
+  NAV_TAB_TAGS = 0,
+  NAV_TAB_SPOOLS,
+  NAV_TAB_PRINTER,
+  NAV_TAB_LABELS,
+  NAV_TAB_DRYING,
+  NAV_TAB_COUNT
+};
+bool webNavTabVisible(WebNavTab tab);
+void webSetNavTabVisible(WebNavTab tab, bool visible);
+
 void webAccessLoad();
 
 // A visit: a device screen that sends the user to a page opens what that

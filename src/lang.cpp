@@ -73,7 +73,7 @@ const char* const STRINGS[][3] = {
   { "Spulen & Waage",                 "Spools & scale",                 "Bobines et balance" },  // STR_TILE_SCALE
   { "Tags | Trocknung | Kalibrieren", "Tags | Drying | Calibration",
     "Tags | Séchage | Étalonnage" },  // STR_TILE_SCALE_SUB
-  { "Display/Ton",                    "Display/Sound",                  "Affichage/Son" },  // STR_TILE_DISPLAY
+  { "Display & Sound",                "Display & Sound",                "Affichage & Son" },  // STR_TILE_DISPLAY
   { "Helligkeit | Schlaf | Ton", "Brightness | Sleep | Sound",
     "Luminosité | Veille | Son" },  // STR_TILE_DISPLAY_SUB
   { "System",                         "System",                         "Système" },  // STR_TILE_SYSTEM
@@ -4847,7 +4847,7 @@ const char* const STRINGS[][3] = {
   { "Tags | Waage | Listen", "Tags | Scale | Lists",
     "Tags | Balance | Listes" },  // STR_W_SEC_SCALE_SUB
   { "Helligkeit | Sound | Energie | Aufwachen", "Brightness | Sound | Energy | Waking",
-    "Luminosité | Son | Énergie | Réveil" },  // STR_W_SEC_DISPLAY_SUB
+    "Disposition | Luminosité | Son | Énergie" },  // STR_W_SEC_DISPLAY_SUB
   { "Sprache | Zeitzone | Passwort | NFC-Reset | Backup", "Language | Time zone | Password | NFC reset | Backup",
     "Langue | Fuseau | Mot de passe | Réinit. NFC | Sauvegarde" },  // STR_W_SEC_SYSTEM_SUB
   { "Aufwachen",                         "Waking",                           "Réveil" },  // STR_W_C_WAKE
@@ -5142,12 +5142,21 @@ const char* const STRINGS[][3] = {
   { "Dimmen | Display aus | Tiefschlaf",
     "Dim | Screen off | Deep sleep",
     "Veille | Écran | Sommeil" },  // STR_SYS_ENERGY_SUB
-  { "Slim | Detail | Uhr",
-    "Slim | Detail | Clock",
-    "Slim | Détail | Horloge" },  // STR_SYS_LAYOUT_SUB
+  { "NG | Detail | Uhr",
+    "NG | Detail | Clock",
+    "NG | Détail | Horloge" },  // STR_SYS_LAYOUT_SUB
   { "Aus",
     "Off",
     "Désactivé" },  // STR_SLIDER_OFF
+  { "Spule wird angelegt...",
+    "Creating spool...",
+    "Création de la bobine..." },  // STR_BUSY_CREATING
+  { "Spule wird archiviert...",
+    "Archiving spool...",
+    "Archivage de la bobine..." },  // STR_BUSY_ARCHIVING
+  { "Tag wird freigegeben...",
+    "Releasing tag...",
+    "Libération du tag..." },  // STR_BUSY_RELEASING
 };
 
 StringID tagWriteResultString(uint8_t code) {

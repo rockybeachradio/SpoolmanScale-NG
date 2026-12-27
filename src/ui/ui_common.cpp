@@ -1252,3 +1252,30 @@ void uiFitLine(char* s, size_t n, const lv_font_t* font, lv_coord_t max_w) {
   if (len == 0) snprintf(buf, sizeof(buf), "%s", kDots);
   snprintf(s, n, "%s", buf);
 }
+
+static lv_obj_t *s_ui_busy_scr = nullptr;
+
+void uiBusyHide() {
+  releaseScreen(&s_ui_busy_scr);
+}
+
+void uiBusyShow(const char* text) {
+  lv_obj_t *box = uiPopupBox(&s_ui_busy_scr, 320, 140);
+  lv_obj_t *spin = lv_spinner_create(box, 1000, 65);
+  lv_obj_set_size(spin, 42, 42);
+  lv_obj_align(spin, LV_ALIGN_TOP_MID, 0, 22);
+  lv_obj_set_style_arc_color(spin, lv_color_hex(UI_COL_ACCENT), LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(spin, lv_color_hex(UI_COL_LINE_SOFT), LV_PART_MAIN);
+  lv_obj_set_style_arc_width(spin, 4, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_width(spin, 4, LV_PART_MAIN);
+
+  lv_obj_t *lbl = lv_label_create(box);
+  lv_label_set_text(lbl, text ? text : "...");
+  lv_obj_set_style_text_color(lbl, lv_color_hex(UI_COL_INK), 0);
+  lv_obj_set_style_text_font(lbl, &lv_font_montserrat_ext_16, 0);
+  lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_width(lbl, 290);
+  lv_obj_align(lbl, LV_ALIGN_BOTTOM_MID, 0, -20);
+
+  lv_refr_now(NULL);
+}

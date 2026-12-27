@@ -116,6 +116,16 @@ static const char APP_CSS[] PROGMEM =
       "--bad-line:#eaa4a4;--bad-bg:#fbe9e6;--bad-hover:#f6d6d0}"
       // Spooly's own colours (spooly.eu, its only look). Its light side is
       // Spoolman light, as on the panel: the service has none of its own.
+      ":root[data-theme=ng_dark]{"
+      "--ground:#000000;--surface:#181b22;--surface-2:#222630;"
+      "--line:#2a2f3a;--line-soft:#252932;"
+      "--ink:#f3f4f6;--ink-2:#d1d5db;--ink-3:#8b92a0;--ink-4:#3b4252;--ink-soft:#8b92a0;"
+      "--accent:#3b82f6;--accent-dim:#172554;--accent-line:#2563eb;"
+      "--warn:#f59e0b;--bad:#ef4444;--good:#22c55e;"
+      "--hover:#222630;--btn:#1e3a8a;--btn-hover:#2563eb;"
+      "--quiet:#222630;--quiet-hover:#2d3340;--ok-bg:#14382a;"
+      "--warn-line:#5a4f2a;--warn-bg:#2a2616;"
+      "--bad-line:#5e2424;--bad-bg:#3a1616;--bad-hover:#4a1c1c}"
       ":root[data-theme=spooly_dark]{"
       "--ground:#080c16;--surface:#0e1525;--surface-2:#0b101c;"
       "--line:#334155;--line-soft:#263347;"

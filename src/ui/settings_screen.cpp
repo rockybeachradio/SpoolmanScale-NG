@@ -67,8 +67,8 @@ void buildSettingsScreen() {
       T(g_scale_fitted ? STR_TILE_SCALE_SUB : STR_TILE_SCALE_SUB_OFF),         UI_COL_ROW },
     { LV_SYMBOL_SETTINGS, T(STR_TILE_SYSTEM),     T(STR_TILE_SYSTEM_SUB),  UI_COL_ROW },
   };
-  int tx[] = { 8, 242, 8, 242 };   // Slot 3 (242, 186) reserved for future menu
-  int ty[] = { 60, 60, 186, 186 };
+  int tx[] = { 8, 242, 242 };      // Slot 2 (8, 186) reserved; System back at bottom-right
+  int ty[] = { 60, 60, 186 };
 
   // Kept so the update dot can be anchored to it after the loop.
   lv_obj_t *tile_system = nullptr;

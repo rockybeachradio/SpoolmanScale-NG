@@ -169,6 +169,7 @@ void doCopySpoolCreate(int template_spool_id, int template_filament_id,
          spoolStartVerdictName(start.verdict), scale_weight_g, template_spool_w, template_initial,
          start.initial_g, start.remaining_g);
 
+  uiBusyShow(T(STR_BUSY_CREATING));
   int new_id = 0;
   int code = serverReachNote(backendCreateSpool(cfg_spoolman_base, template_spool_id, template_filament_id,
     (float)start.initial_g, template_spool_w, start.remaining_g, &new_id, 8000), true);
@@ -187,6 +188,7 @@ void doCopySpoolCreate(int template_spool_id, int template_filament_id,
       price_lost = !backendWriteOk(pc);
       if (price_lost) logSDf("Copy: price %.2f for spool %d -> HTTP %d", price, new_id, pc);
     }
+    uiBusyHide();
     // The spool exists either way; a tag that could not be bound has said so
     // on the status line, and that must stay readable.
     if (finishCopyFlow(new_id)) {
@@ -197,6 +199,7 @@ void doCopySpoolCreate(int template_spool_id, int template_filament_id,
     }
     return;
   }
+  uiBusyHide();
   Serial.printf("Copy spool POST failed: HTTP %d\n", code);
   // Nothing was created: the picker's hidden screens and its copy mode go.
   linkPickerClose();

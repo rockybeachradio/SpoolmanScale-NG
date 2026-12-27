@@ -28,6 +28,21 @@ static bool master_on      = true;
 static bool config_on      = true;
 static bool maintenance_on = true;
 static char s_pass[WEB_PASS_MAX + 1] = "";
+static bool s_nav_vis[NAV_TAB_COUNT] = { true, true, true, true, true };
+static const char* const NAV_NVS_KEYS[NAV_TAB_COUNT] = {
+  "nav_tags", "nav_spools", "nav_printer", "nav_labels", "nav_drying"
+};
+
+bool webNavTabVisible(WebNavTab tab) {
+  return (tab < NAV_TAB_COUNT) ? s_nav_vis[tab] : true;
+}
+
+void webSetNavTabVisible(WebNavTab tab, bool visible) {
+  if (tab >= NAV_TAB_COUNT) return;
+  s_nav_vis[tab] = visible;
+  prefsPutBool(NAV_NVS_KEYS[tab], visible);
+  logSDf("Web: nav tab %s -> %s", NAV_NVS_KEYS[tab], visible ? "show" : "hide");
+}
 
 bool webMasterEnabled()      { return master_on; }
 bool webConfigEnabled()      { return config_on; }
@@ -63,6 +78,9 @@ void webAccessLoad() {
   config_on      = prefsGetBool("web_config", true);
   maintenance_on = prefsGetBool("web_maint",  true);
   passFromString(prefsGetString("web_pass", "").c_str());
+  for (uint8_t i = 0; i < NAV_TAB_COUNT; i++) {
+    s_nav_vis[i] = prefsGetBool(NAV_NVS_KEYS[i], true);
+  }
 }
 
 // Nothing here touches the socket. Whether the server listens is derived

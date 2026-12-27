@@ -17,6 +17,7 @@
 #include "services/prefs_store.h"
 #include "services/update_check.h"
 #include "services/version_compare.h"
+#include "services/wifi_manager.h"
 #include "ui/ota_browser.h"
 #include "ui/ota_github.h"
 #include "ui/update_badges.h"
@@ -213,7 +214,36 @@ static String body() {
   h += T(STR_W_FW_NOFILE);
   h += F("</span><button type='submit' id='fwgo' data-ic='up' disabled>");
   h += T(STR_W_FW_FLASH);
-  h += F("</button></div><span class='hint'>");
+  h += F("</button></div>");
+  {
+    const String ip = wifiManagerLocalIP().toString();
+    const String ipUrl = String("http://") + ip + "/ota";
+    h += F("<div id='fw-ip-note' style='margin:10px 0 8px;padding:10px 12px;border-radius:10px;"
+           "border:1px solid var(--line);background:var(--surface-2);font-size:12.5px;line-height:1.5'>");
+    if (g_lang == LANG_DE) {
+      h += F("<b>Hinweis:</b> Das Flashen &uuml;ber das WebUI funktioniert nur bei direkter Verbindung &uuml;ber die IP-Adresse "
+             "(<a id='fw-ip-link' href='");
+      h += htmlEsc(ipUrl.c_str());
+      h += F("' style='color:var(--accent);font-weight:600'>");
+      h += htmlEsc(ipUrl.c_str());
+      h += F("</a>).<br><b>Datei:</b> Bitte w&auml;hle <code>SpoolmanScale.bin</code> (nicht <code>*_factory.bin</code> &ndash; diese ist nur f&uuml;r USB-Flash).");
+    } else if (g_lang == LANG_FR) {
+      h += F("<b>Remarque :</b> La mise &agrave; jour via l'interface web fonctionne uniquement en connexion directe par adresse IP "
+             "(<a id='fw-ip-link' href='");
+      h += htmlEsc(ipUrl.c_str());
+      h += F("' style='color:var(--accent);font-weight:600'>");
+      h += htmlEsc(ipUrl.c_str());
+      h += F("</a>).<br><b>Fichier :</b> S&eacute;lectionnez <code>SpoolmanScale.bin</code> (pas <code>*_factory.bin</code>, r&eacute;serv&eacute; au flash USB).");
+    } else {
+      h += F("<b>Note:</b> WebUI flashing only works when connected directly via IP address "
+             "(<a id='fw-ip-link' href='");
+      h += htmlEsc(ipUrl.c_str());
+      h += F("' style='color:var(--accent);font-weight:600'>");
+      h += htmlEsc(ipUrl.c_str());
+      h += F("</a>).<br><b>File:</b> Select <code>SpoolmanScale.bin</code> (not <code>*_factory.bin</code>, which is for USB flashing only).");
+    }
+    h += F("</div><span class='hint'>");
+  }
   h += T(STR_W_FW_HINT);
   h += F("</span><span class='msg' id='fwmsg'></span></div></form></div>");
 
@@ -352,8 +382,18 @@ static String body() {
          // The upload as a request of its own rather than a form post, so the
          // bytes can be counted on the way out, and then the same wait for the
          // device to come back that the GitHub install has (Nikolai, 26.09.2026).
+         "function fwIsDirectIp(){var h=location.hostname||'';"
+         "return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(h)||h.indexOf(':')>=0;}"
+         "var FW_IP_ONLY=");
+  h += jsStr(g_lang == LANG_DE
+    ? "WebUI-Flashen funktioniert nur über die direkte IP-Adresse. Bitte den IP-Link oben öffnen."
+    : (g_lang == LANG_FR
+      ? "Le flash WebUI fonctionne uniquement via l'adresse IP directe. Ouvrez le lien IP ci-dessus."
+      : "WebUI flashing only works via direct IP address. Please open the direct IP link above."));
+  h += F(";"
          "function fwSay(t){var m=document.getElementById('fwmsg');m.className='msg bad';m.textContent=t;}"
          "async function fwUpload(e){e.preventDefault();"
+         "if(!fwIsDirectIp()){fwSay(FW_IP_ONLY);return;}"
          "var inp=document.querySelector('#fwform input[type=file]'),f=inp&&inp.files[0];if(!f)return;"
          "if(SLOT&&f.size>SLOT){fwSay(G.toobig.replace('{s}',mb(SLOT)));return;}"
          "fwSay('');"
@@ -397,6 +437,9 @@ static String body() {
          ".catch(function(){down=true;});},1000);}"
          "function fwInit(){"
          "rInit();"
+         "if(!fwIsDirectIp()){var bn=document.getElementById('fw-ip-note');"
+         "if(bn){bn.style.borderColor='var(--warn)';bn.style.background='rgba(245,158,11,.12)';}"
+         "var go=document.getElementById('fwgo');if(go)go.disabled=true;}"
          "var ff=document.getElementById('fwform');if(ff)ff.addEventListener('submit',fwUpload);"
          "var e=document.getElementById('fwsince'),t=parseInt(e.dataset.t||'0');"
          "e.textContent=t?new Date(t*1000).toLocaleString():G.unknown;"
@@ -424,7 +467,8 @@ static String body() {
          "function fwPick(i){const f=i.files&&i.files[0];"
          "const s=document.getElementById('fwname');"
          "s.textContent=f?f.name:s.dataset.none;"
-         "document.getElementById('fwgo').disabled=!f;}"
+         "document.getElementById('fwgo').disabled=!f||!fwIsDirectIp();"
+         "if(f&&!fwIsDirectIp())fwSay(FW_IP_ONLY);}"
          "function fwNotes(){if(!INST)return;"
          "toggle('fwn','fwnb',G.notes,G.hide,INST.notes);}"
          // auto is the check the page runs by itself, on load and when the

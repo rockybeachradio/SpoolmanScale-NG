@@ -680,7 +680,9 @@ static void runCreate() {
     values.chosen_tare_g     = s_choice.weight_g;
     values.chosen_catalog_id = s_choice.catalog_id;
   }
+  uiBusyShow(T(STR_BUSY_CREATING));
   const int code = serverReachNote(backendCreateFromTag(s_in, s_plan, values, &r), true);
+  uiBusyHide();
   logSDf("TagCreate: HTTP %d, spool %d, filament %d, full %d g, price %.2f, link %s",
          code, r.spool_id, r.filament_id, start.initial_g, s_price, s_in.link_id);
   char buf[96];

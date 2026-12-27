@@ -143,7 +143,9 @@ static void runUnlink() {
   const int  spool_id = unlink_spool_id;
   if (spool_id <= 0) return;
 
+  uiBusyShow(T(STR_BUSY_RELEASING));
   unlinkTagOnReader(spool_id, all);
+  uiBusyHide();
   Serial.printf("Unlink spool ID=%d all=%d\n", spool_id, all ? 1 : 0);
 
   // An unlink that never reached the server leaves the spool bound, so the
