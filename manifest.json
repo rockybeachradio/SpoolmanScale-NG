@@ -1,8 +1,7 @@
 {
-  "name": "SpoolmanScale Slim",
-  "version": "v0.9.3-slim.14",
+  "name": "SpoolmanScale NG",
+  "version": "v0.9.3-slim.15",
   "home_assistant_domain": null,
-  "funding_url": "https://ko-fi.com/formfollowsfunction",
   "new_install_prompt_erase": true,
   "builds": [
     {

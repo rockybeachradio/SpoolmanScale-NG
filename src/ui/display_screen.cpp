@@ -1,6 +1,7 @@
 #include "display_screen.h"
 #include "main_screen.h"
 #include "navigation.h"
+#include "system_screen.h"
 #include "app/app_state.h"
 
 #include <Arduino.h>
@@ -29,45 +30,30 @@ static void rebuildDisplayScreen() {
   lv_obj_clear_flag(scr_display, LV_OBJ_FLAG_HIDDEN);
 }
 
-// Which half of the Display/Sound screen is showing. The two share one tile in
-// Settings because there was no room for a fifth one, and the display half
-// already fills its page. Kept across visits, like any other screen state.
-// A third tab, Layout, picks the main screen layout (Slim / Detail).
-enum { TAB_DISPLAY = 0, TAB_SOUND = 1, TAB_LAYOUT = 2, TAB_COUNT = 3 };
-static int s_tab = TAB_DISPLAY;
+// Display, Energy, Sound and Layout live as dedicated sub-pages under System,
+// sharing scr_display so navigation/cleanup stay unchanged and every page uses
+// the standard sub-header matching Spools & Scale and System.
+static int s_page = DISP_PAGE_DISPLAY;
 
 static void buildDisplayTab(lv_obj_t *body);
+static void buildEnergyTab(lv_obj_t *body);
 static void buildSoundTab(lv_obj_t *scr);
 static void buildLayoutTab(lv_obj_t *scr);
 
-// The two tabs sit in the header between back and close, where the title used
-// to be, so neither half loses a pixel of its page to them.
-static void buildTabs(lv_obj_t *scr) {
-  // Three tabs between back and close (both sit inside the outer 60 px).
-  const int TAB_W = 116, TAB_H = 40, TAB_Y = 4, TAB_GAP = 6;
-  const int x0 = (LV_HOR_RES - TAB_COUNT * TAB_W - (TAB_COUNT - 1) * TAB_GAP) / 2;
-  const char *labels[TAB_COUNT] = { T(STR_DISPLAY_TITLE), T(STR_SOUND_TITLE), T(STR_SLIM_LAYOUT_TAB) };
-  for (int i = 0; i < TAB_COUNT; i++) {
-    const bool active = (s_tab == i);
-    lv_obj_t *b = lv_btn_create(scr);
-    lv_obj_set_size(b, TAB_W, TAB_H);
-    lv_obj_set_pos(b, x0 + i * (TAB_W + TAB_GAP), TAB_Y);
-    lv_obj_set_style_radius(b, UI_RADIUS_BTN, 0);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, labels[i]);
-    lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
-    lv_obj_center(l);
-    // The same look as the choices on the Display tab.
-    uiSegmentLook(b, active ? SEG_PICKED : SEG_OFF);
-    lv_obj_add_event_cb(b, [](lv_event_t *e) {
-      const int tab = (int)(intptr_t)lv_event_get_user_data(e);
-      if (tab == s_tab) return;
-      s_tab = tab;
-      logSDf("UI: Display/Sound tab -> %s",
-             tab == TAB_SOUND ? "Sound" : tab == TAB_LAYOUT ? "Layout" : "Display");
-      rebuildDisplayScreen();
-    }, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+static const char *pageTitle(int page) {
+  switch (page) {
+    case DISP_PAGE_ENERGY: return T(STR_ENERGY_TITLE);
+    case DISP_PAGE_SOUND:  return T(STR_SOUND_TITLE);
+    case DISP_PAGE_LAYOUT: return T(STR_SLIM_LAYOUT_TAB);
+    default:               return T(STR_DISPLAY_TITLE);
   }
+}
+
+void showDisplaySubScreen(int page) {
+  s_page = page;
+  buildDisplayScreen();
+  hideAllOverlays();
+  lv_obj_clear_flag(scr_display, LV_OBJ_FLAG_HIDDEN);
 }
 
 void buildDisplayScreen() {
@@ -75,31 +61,25 @@ void buildDisplayScreen() {
   if (sd_verbose) logSD("[verbose] buildDisplayScreen: start");
   releaseScreen(&scr_display);
   scr_display = buildOverlayScreen();
-  addBackButton(scr_display,
-    [](lv_event_t *e){ logSD("BTN: Back -> Settings"); showSettingsScreen(); });
-  addCloseButton(scr_display);
-  buildTabs(scr_display);
+  buildSubHeader(scr_display, pageTitle(s_page),
+    [](lv_event_t *e){
+      logSD("BTN: Back -> System");
+      hideAllOverlays();
+      if (!scr_system) buildSystemScreen();
+      lv_obj_clear_flag(scr_system, LV_OBJ_FLAG_HIDDEN);
+    });
 
-  // The sound half is a plain option list, the way every settings screen
-  // draws its switches.
-  if (s_tab == TAB_SOUND) {
+  if (s_page == DISP_PAGE_SOUND) {
     buildSoundTab(scr_display);
     if (sd_verbose) logSD("[verbose] buildDisplayScreen: done");
     return;
   }
-  if (s_tab == TAB_LAYOUT) {
+  if (s_page == DISP_PAGE_LAYOUT) {
     buildLayoutTab(scr_display);
     if (sd_verbose) logSD("[verbose] buildDisplayScreen: done");
     return;
   }
 
-  // Everything below the header sits in one frame, purely so the row
-  // coordinates below can be read against a common origin instead of against
-  // the header. It does NOT scroll: "no scrollbars outside lists, everything
-  // fits on one page" is the first rule in the design guide, and the four rows
-  // end at 256 of the 270 px this frame has. A row added later that does not
-  // fit will be visibly clipped, which forces a real decision rather than
-  // quietly reintroducing a scrolling settings page.
   lv_obj_t *body = lv_obj_create(scr_display);
   lv_obj_set_size(body, 480, 270);
   lv_obj_set_pos(body, 0, 50);
@@ -109,7 +89,8 @@ void buildDisplayScreen() {
   lv_obj_set_style_pad_all(body, 0, 0);
   lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
 
-  buildDisplayTab(body);
+  if (s_page == DISP_PAGE_ENERGY) buildEnergyTab(body);
+  else                            buildDisplayTab(body);
 
   if (sd_verbose) logSD("[verbose] buildDisplayScreen: done");
 }
@@ -118,9 +99,9 @@ void buildDisplayScreen() {
 //  Minute timeouts as sliders (dim / screen off / deep sleep)
 // ---------------------------------------------------------------------------
 enum { TMO_DIM = 0, TMO_OFF = 1, TMO_SLEEP = 2, TMO_COUNT = 3 };
-// Slider ends in minutes. 0 is "never" and sits at the left end. A stage that
-// is on cannot go below its floor (an off or sleep stage of a minute would be
-// shorter than any dim stage that can precede it).
+// Slider scales in minutes (dim 1..15, screen off 2..30, deep sleep 3..120).
+// The rightmost slider position (TMO_MAX[stage] + 1) means Off and maps to 0
+// in NVS/runtime so backup JSON and stored preferences stay unchanged.
 static const int TMO_MAX[TMO_COUNT]   = { 15, 30, 120 };
 static const int TMO_FLOOR[TMO_COUNT] = { 1,  2,  3 };
 static const char *const TMO_PREF[TMO_COUNT] = { "dim_min", "off_min", "sleep_min" };
@@ -129,6 +110,8 @@ static lv_obj_t *s_tmo_slider[TMO_COUNT] = { nullptr, nullptr, nullptr };
 static lv_obj_t *s_tmo_value[TMO_COUNT]  = { nullptr, nullptr, nullptr };
 static int       s_tmo_val[TMO_COUNT]    = { 0, 0, 0 };
 
+static int tmoOffPos(int stage) { return TMO_MAX[stage] + 1; }
+
 static int tmoClamp(int stage, int v) {
   if (v <= 0) return 0;
   if (v < TMO_FLOOR[stage]) v = TMO_FLOOR[stage];
@@ -136,15 +119,23 @@ static int tmoClamp(int stage, int v) {
   return v;
 }
 
+static int tmoToSlider(int stage, int minutes) {
+  return minutes <= 0 ? tmoOffPos(stage) : tmoClamp(stage, minutes);
+}
+
+static int tmoFromSlider(int stage, int pos) {
+  return pos >= tmoOffPos(stage) ? 0 : tmoClamp(stage, pos);
+}
+
 static void tmoValueText(int stage) {
   if (!s_tmo_value[stage]) return;
   char buf[24];
-  if (s_tmo_val[stage] <= 0) copyT(buf, sizeof(buf), STR_SCREENOFF_NEVER);
+  if (s_tmo_val[stage] <= 0) copyT(buf, sizeof(buf), STR_SLIDER_OFF);
   else snprintf(buf, sizeof(buf), T(STR_MINUTES_FMT), s_tmo_val[stage]);
   lv_label_set_text(s_tmo_value[stage], buf);
 }
 
-// Keeps dim < off < sleep (stages set to never are skipped), holding the stage
+// Keeps dim < off < sleep (stages set to Off are skipped), holding the stage
 // the finger is on and pushing its neighbours instead. Sliders and labels of
 // the pushed stages follow at once.
 static void tmoNormalize(int anchor) {
@@ -162,8 +153,9 @@ static void tmoNormalize(int anchor) {
   }
   for (int i = 0; i < TMO_COUNT; i++) {
     s_tmo_val[i] = tmoClamp(i, s_tmo_val[i]);
-    if (s_tmo_slider[i] && lv_slider_get_value(s_tmo_slider[i]) != s_tmo_val[i])
-      lv_slider_set_value(s_tmo_slider[i], s_tmo_val[i], LV_ANIM_OFF);
+    const int pos = tmoToSlider(i, s_tmo_val[i]);
+    if (s_tmo_slider[i] && lv_slider_get_value(s_tmo_slider[i]) != pos)
+      lv_slider_set_value(s_tmo_slider[i], pos, LV_ANIM_OFF);
     tmoValueText(i);
   }
 }
@@ -175,17 +167,17 @@ static void tmoGuardFn(lv_obj_t *, bool restore, void *) {
   for (int i = 0; i < TMO_COUNT; i++) {
     if (!restore) { s_tmo_snap[i] = s_tmo_val[i]; continue; }
     s_tmo_val[i] = s_tmo_snap[i];
-    if (s_tmo_slider[i]) lv_slider_set_value(s_tmo_slider[i], s_tmo_val[i], LV_ANIM_OFF);
+    if (s_tmo_slider[i]) lv_slider_set_value(s_tmo_slider[i], tmoToSlider(i, s_tmo_val[i]), LV_ANIM_OFF);
     tmoValueText(i);
   }
 }
 
 static void tmoChanged(lv_event_t *e) {
   const int stage = (int)(intptr_t)lv_event_get_user_data(e);
-  s_tmo_val[stage] = tmoClamp(stage, lv_slider_get_value(lv_event_get_target(e)));
-  // The floor: dragging up from "never" lands on the first usable minute.
-  if (lv_slider_get_value(lv_event_get_target(e)) != s_tmo_val[stage])
-    lv_slider_set_value(lv_event_get_target(e), s_tmo_val[stage], LV_ANIM_OFF);
+  s_tmo_val[stage] = tmoFromSlider(stage, lv_slider_get_value(lv_event_get_target(e)));
+  const int pos = tmoToSlider(stage, s_tmo_val[stage]);
+  if (lv_slider_get_value(lv_event_get_target(e)) != pos)
+    lv_slider_set_value(lv_event_get_target(e), pos, LV_ANIM_OFF);
   tmoNormalize(stage);
 }
 
@@ -232,8 +224,8 @@ static void tmoBuildRow(lv_obj_t *body, int stage, const char *caption,
   lv_obj_set_size(sl, 440, 20);
   lv_obj_set_pos(sl, 20, y_slider);
   lv_obj_set_ext_click_area(sl, 10);
-  lv_slider_set_range(sl, 0, TMO_MAX[stage]);
-  lv_slider_set_value(sl, s_tmo_val[stage], LV_ANIM_OFF);
+  lv_slider_set_range(sl, TMO_FLOOR[stage], tmoOffPos(stage));
+  lv_slider_set_value(sl, tmoToSlider(stage, s_tmo_val[stage]), LV_ANIM_OFF);
   lv_obj_set_style_bg_color(sl, lv_color_hex(UI_COL_LINE), LV_PART_MAIN);
   lv_obj_set_style_bg_color(sl, lv_color_hex(UI_COL_ACCENT), LV_PART_INDICATOR);
   lv_obj_set_style_bg_color(sl, lv_color_hex(UI_COL_ACCENT), LV_PART_KNOB);
@@ -250,14 +242,19 @@ static void tmoBuildRow(lv_obj_t *body, int stage, const char *caption,
   }, LV_EVENT_DELETE, (void *)(intptr_t)stage);
 }
 
+static void buildEnergyTab(lv_obj_t *body) {
+  const int Y_DIM_LBL    = 18,  Y_DIM_ROW   = 46;
+  const int Y_OFF_LBL    = 102, Y_OFF_ROW   = 130;
+  const int Y_SLEEP_LBL  = 186, Y_SLEEP_ROW = 214;
+
+  // Stages stay in order: dim < screen off < sleep (rightmost = Off / 0 in NVS).
+  tmoBuildRow(body, TMO_DIM,   T(STR_DIM_LABEL),       Y_DIM_LBL,   Y_DIM_ROW,   dim_timeout_ms / 60000);
+  tmoBuildRow(body, TMO_OFF,   T(STR_SCREENOFF_LABEL), Y_OFF_LBL,   Y_OFF_ROW,   off_timeout_ms / 60000);
+  tmoBuildRow(body, TMO_SLEEP, T(STR_SLEEP_LABEL),     Y_SLEEP_LBL, Y_SLEEP_ROW, sleep_timeout_ms / 60000);
+}
+
 static void buildDisplayTab(lv_obj_t *body) {
-  // Row coordinates in one place: a stage is a label plus a button row 22 px
-  // under it. Collected here so adding a stage does not mean re-deriving every
-  // offset below it by hand.
-  const int Y_BRIGHT_LBL = 4,   Y_BRIGHT_SLIDER = 26;
-  const int Y_DIM_LBL    = 70,  Y_DIM_ROW       = 96;
-  const int Y_OFF_LBL    = 134, Y_OFF_ROW       = 160;
-  const int Y_SLEEP_LBL  = 198, Y_SLEEP_ROW     = 224;
+  const int Y_BRIGHT_LBL = 42,  Y_BRIGHT_SLIDER = 76;
 
   lv_obj_t *lbl_bright = lv_label_create(body);
   lv_label_set_text(lbl_bright, T(STR_BRIGHT_LABEL));
@@ -298,14 +295,6 @@ static void buildDisplayTab(lv_obj_t *body) {
     Serial.printf("Brightness saved: %d\n", val);
   }, LV_EVENT_RELEASED, NULL);
 
-  // Stages must stay in order: dim < screen off < sleep (0 = never, which
-  // never conflicts). Three sliders, one per stage, in the style of the
-  // brightness slider: the value follows the finger, NVS is written once when
-  // the finger lifts. Moving one stage past a neighbour pushes that neighbour
-  // along (see tmoNormalize()) so the order always holds.
-  tmoBuildRow(body, TMO_DIM,   T(STR_DIM_LABEL),       Y_DIM_LBL,   Y_DIM_ROW,   dim_timeout_ms / 60000);
-  tmoBuildRow(body, TMO_OFF,   T(STR_SCREENOFF_LABEL), Y_OFF_LBL,   Y_OFF_ROW,   off_timeout_ms / 60000);
-  tmoBuildRow(body, TMO_SLEEP, T(STR_SLEEP_LABEL),     Y_SLEEP_LBL, Y_SLEEP_ROW, sleep_timeout_ms / 60000);
 }
 
 // ---------------------------------------------------------------------------

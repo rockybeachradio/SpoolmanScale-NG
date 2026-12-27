@@ -1,7 +1,7 @@
 #pragma once
 
-#define FW_VERSION "v0.9.3-slim.14"
-#define DONATION_URL "ko-fi.com/formfollowsfunction"
+#define FW_VERSION "v0.9.3-slim.15"
+#define REPO_URL "https://github.com/rockybeachradio/SpoolmanScale-NG"
 
 // Backlight PWM duty on GPIO45, 8 bit, straight through to LovyanGFX. Not a
 // percentage: 255 is full output.
@@ -71,9 +71,9 @@
 // the old table, a downgrade. Set to 1 in the release commit and leave it.
 #define FLASHER_HAS_CURRENT_LAYOUT  1
 // The public web flasher, where the hint sends a device on the old layout.
-#define FLASHER_URL "https://rockybeachradio.github.io/SpoolmanScale/"
+#define FLASHER_URL "https://rockybeachradio.github.io/SpoolmanScale-NG/"
 // The manual. A German page lives under de/, the English one at the root.
-#define DOCS_URL "https://niko11111.github.io/SpoolmanScale-Docs/"
+#define DOCS_URL "https://github.com/rockybeachradio/SpoolmanScale-NG#readme"
 // The project's website. Its label printer wish list takes ?fw= with the
 // firmware version and keeps it with the wish.
 #define WEBSITE_URL "https://spoolmanscale.com/"

@@ -148,8 +148,8 @@ const char* const STRINGS[][3] = {
     "Navigateur ou GitHub" },  // STR_BTN_FW_SUB
   { "Info & Unterstützung", "Info & Support",
     "Info et soutien" },  // STR_BTN_INFO
-  { "Anleitung - Ko-fi - GitHub - Discord - MakerWorld", "Manual - Ko-fi - GitHub - Discord - MakerWorld",
-    "Manuel - Ko-fi - GitHub - Discord - MakerWorld" },  // STR_BTN_INFO_SUB
+  { "Anleitung - GitHub", "Manual - GitHub",
+    "Manuel - GitHub" },  // STR_BTN_INFO_SUB
 
   // Language screen
   { "Sprache / Language", "Sprache / Language", "Langue / Language" },  // STR_LANG_TITLE
@@ -3473,9 +3473,9 @@ const char* const STRINGS[][3] = {
   { "Tag freigeben?\nAlle Tags werden von der Spule getrennt.",
     "Release the tag?\nAll tags of this spool are unlinked.",
     "Libérer le tag ?\nTous les tags sont dissociés." },  // STR_FREE_TAG_ASK
-  { "Der aufliegende Tag wird gelöscht.",
-    "The tag on the reader is erased.",
-    "Le tag posé est effacé." },  // STR_FREE_TAG_ERASE_LINE
+  { "Der NFC Tag kann erneut verwendet werden.",
+    "The NFC tag can be reused.",
+    "Le tag NFC peut être réutilisé." },  // STR_FREE_TAG_ERASE_LINE
   { "Freigeben", "Release", "Libérer" },  // STR_BTN_FREE_TAG
   // Label editor: more arrangements, upright labels, a line budget
   { "Material groß", "Large material",
@@ -5133,6 +5133,21 @@ const char* const STRINGS[][3] = {
   { "Waage, NFC, WLAN, Speicher",
     "Scale, NFC, WiFi, memory",
     "Balance, NFC, Wi-Fi, mémoire" },  // STR_DIAG_SUB
+  { "Energie",
+    "Energy",
+    "Énergie" },  // STR_ENERGY_TITLE
+  { "Helligkeit",
+    "Brightness",
+    "Luminosité" },  // STR_SYS_DISPLAY_SUB
+  { "Dimmen | Display aus | Tiefschlaf",
+    "Dim | Screen off | Deep sleep",
+    "Veille | Écran | Sommeil" },  // STR_SYS_ENERGY_SUB
+  { "Slim | Detail | Uhr",
+    "Slim | Detail | Clock",
+    "Slim | Détail | Horloge" },  // STR_SYS_LAYOUT_SUB
+  { "Aus",
+    "Off",
+    "Désactivé" },  // STR_SLIDER_OFF
 };
 
 StringID tagWriteResultString(uint8_t code) {

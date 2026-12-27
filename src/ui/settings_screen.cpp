@@ -55,6 +55,8 @@ void buildSettingsScreen() {
   // Names the active backend, so it is copied through backendText first.
   char conn_sub[40];
   backendText(T(STR_TILE_CONN_SUB), conn_sub, sizeof(conn_sub));
+  // Display, Sound, Layout and Energy moved into System. Slot 3 (x=242, y=186)
+  // in the 2x2 hub grid is intentionally reserved for a future settings menu.
   struct { const char *icon; const char *label; const char *sub; uint32_t col; } tiles[] = {
     { LV_SYMBOL_WIFI,     T(STR_TILE_CONNECTION), conn_sub,                UI_COL_ROW },
     // Spools first: most rows behind this tile are about spools and tags, the
@@ -63,18 +65,17 @@ void buildSettingsScreen() {
     // the subtitle stops naming calibration.
     { LV_SYMBOL_DRIVE,    T(STR_TILE_SCALE),
       T(g_scale_fitted ? STR_TILE_SCALE_SUB : STR_TILE_SCALE_SUB_OFF),         UI_COL_ROW },
-    { LV_SYMBOL_IMAGE,    T(STR_TILE_DISPLAY),    T(STR_TILE_DISPLAY_SUB), UI_COL_ROW },
     { LV_SYMBOL_SETTINGS, T(STR_TILE_SYSTEM),     T(STR_TILE_SYSTEM_SUB),  UI_COL_ROW },
   };
-  int tx[] = { 8, 242, 8, 242 };
+  int tx[] = { 8, 242, 8, 242 };   // Slot 3 (242, 186) reserved for future menu
   int ty[] = { 60, 60, 186, 186 };
 
   // Kept so the update dot can be anchored to it after the loop.
   lv_obj_t *tile_system = nullptr;
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     lv_obj_t *tile = lv_btn_create(scr_settings);
-    if (i == 3) tile_system = tile;
+    if (i == 2) tile_system = tile;
     lv_obj_set_size(tile, 226, 118);
     lv_obj_set_pos(tile, tx[i], ty[i]);
     lv_obj_set_style_bg_color(tile, lv_color_hex(tiles[i].col), 0);
@@ -121,12 +122,6 @@ void buildSettingsScreen() {
           lv_obj_clear_flag(scr_scale_sub, LV_OBJ_FLAG_HIDDEN);
           break;
         case 2:
-          logSD("UI: Tile -> Display");
-          if (!scr_display) buildDisplayScreen();
-          hideAllOverlays();
-          lv_obj_clear_flag(scr_display, LV_OBJ_FLAG_HIDDEN);
-          break;
-        case 3:
           logSD("UI: Tile -> System");
           if (!scr_system) buildSystemScreen();
           hideAllOverlays();

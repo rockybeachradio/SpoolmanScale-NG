@@ -2326,6 +2326,11 @@ enum StringID {
   STR_AUTO_LOC_POPUP_INFO,        // "?" help of Settings > Spools & scale > Location on removal
   STR_DIAG_TITLE,                 // System > Diagnostics screen title & menu row
   STR_DIAG_SUB,                   // System > Diagnostics menu row subtitle
+  STR_ENERGY_TITLE,               // System > Energy screen title & menu row
+  STR_SYS_DISPLAY_SUB,            // System > Display menu row subtitle
+  STR_SYS_ENERGY_SUB,             // System > Energy menu row subtitle
+  STR_SYS_LAYOUT_SUB,             // System > Layout menu row subtitle
+  STR_SLIDER_OFF,                 // Timeout slider rightmost Off label
   STR_COUNT
 };
 

@@ -212,7 +212,7 @@ static const char PRINTER_CSS[] PROGMEM =
 void webPrinterPageStyle(String& h) { h += FPSTR(PRINTER_CSS); }
 
 const __FlashStringHelper* webPrinterDocsUrl() {
-  return g_lang == LANG_DE ? F(DOCS_URL "de/use/printers/") : F(DOCS_URL "use/printers/");
+  return F(DOCS_URL);
 }
 
 // Why a recommended model, and where in the manual it is sold.

@@ -242,10 +242,10 @@ String webShellNav(const char *active) {
 
 String webShellLinks() {
   String h;
-  h.reserve(2600);
+  h.reserve(1400);
   h += F(
     "<div class='links'>"
-    "<a href='https://github.com/Niko11111/SpoolmanScale' target='_blank' rel='noopener'>"
+    "<a href='" REPO_URL "' target='_blank' rel='noopener'>"
     SVG_OPEN
     "M12 .5C5.37.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58"
     "v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75."
@@ -257,32 +257,13 @@ String webShellLinks() {
     " 0 0024 12.5C24 5.87 18.63.5 12 .5z"
     SVG_END "GitHub</a>"
 
-    "<a class='support' title='Ko-fi' href='https://ko-fi.com/formfollowsfunction' target='_blank' rel='noopener'>"
+    "<a href='" DOCS_URL "' target='_blank' rel='noopener'>"
     SVG_OPEN
-    "M12 21s-6.7-4.35-9.1-7.8C.6 10.1 2.1 6 5.8 6c2 0 3.4 1.1 4.2 2.2C10.8 7.1 "
-    "12.2 6 14.2 6c3.7 0 5.2 4.1 2.9 7.2C18.7 16.65 12 21 12 21z"
-    SVG_END "<span class='lg'>");
-  h += T(STR_W_KOFI);
-  // The name leaves the label on wide screens, so it stays reachable on hover.
-  h += F("</span><span class='sm'>Ko-fi</span></a>"
-
-    "<a href='https://discord.gg/K3KmKnrWhP' target='_blank' rel='noopener'>"
-    SVG_OPEN
-    "M20.3 4.4a19.8 19.8 0 00-4.9-1.5l-.6 1.2a18.3 18.3 0 00-5.5 0l-.6-1.2a19.7 "
-    "19.7 0 00-4.9 1.5C.5 9 -.3 13.6.1 18a19.9 19.9 0 006 3l1.2-2a13.1 13.1 0 01"
-    "-1.9-.9l.4-.3a14 14 0 0012.1 0l.4.3a13 13 0 01-1.9.9l1.2 2a19.8 19.8 0 006"
-    "-3c.5-5.2-.8-9.7-3.5-13.6zM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2."
-    "2 1.1 2.2 2.4S9.2 15.3 8 15.3zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2"
-    " 1.1 2.2 2.4-1 2.4-2.2 2.4z"
-    SVG_END "Discord</a>"
-
-    "<a href='https://makerworld.com/de/@FormFollowsF/upload' target='_blank' rel='noopener'>"
-    SVG_OPEN
-    "M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5L12 2.5zm0 2.29L6.06 8.1 12 11.4"
-    "l5.94-3.3L12 4.79zM5.5 9.79v5.79l5.5 3.07v-5.79L5.5 9.79zm13 0l-5.5 3.07v5."
-    "79l5.5-3.07V9.79z"
-    SVG_END "MakerWorld</a>"
-    "</div>");
+    "M4 4.5A2.5 2.5 0 016.5 2H20v18H6.5A2.5 2.5 0 004 22V4.5zm2.5-.5a.5.5 0 00"
+    "-.5.5V18a4.5 4.5 0 01.5 0H18V4H6.5z"
+    SVG_END);
+  h += T(STR_QR_DOCS_TITLE);
+  h += F("</a></div>");
   return h;
 }
 

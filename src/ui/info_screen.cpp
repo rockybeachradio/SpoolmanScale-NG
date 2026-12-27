@@ -24,25 +24,25 @@ static_assert(QR_DOCS == 4, "QR_DOCS is the manual's entry of the arrays below")
 static_assert(QR_PRINTERS == 5, "QR_PRINTERS is the last entry of the arrays below");
 static const char* QR_TITLES[QR_COUNT] = { "Ko-fi", "GitHub", "Discord", "MakerWorld", nullptr, nullptr };
 static const char* QR_URLS[QR_COUNT]   = {
-  "https://ko-fi.com/formfollowsfunction",
-  "https://github.com/Niko11111/SpoolmanScale",
-  "https://discord.gg/K3KmKnrWhP",
-  "https://makerworld.com/de/@FormFollowsF/upload",
-  "https://niko11111.github.io/SpoolmanScale-Docs/",
-  nullptr   // by language, see qrUrl()
+  nullptr,
+  REPO_URL,
+  nullptr,
+  nullptr,
+  DOCS_URL,
+  nullptr   // see qrUrl()
 };
 static const char* QR_URLS_DISPLAY[QR_COUNT] = {
-  "ko-fi.com/formfollowsfunction",
-  "github.com/Niko11111/SpoolmanScale",
-  "discord.gg/K3KmKnrWhP",
-  "makerworld.com/de/@FormFollowsF/upload",
-  "niko11111.github.io/SpoolmanScale-Docs",
+  nullptr,
+  "github.com/rockybeachradio/SpoolmanScale-NG",
+  nullptr,
+  nullptr,
+  "github.com/rockybeachradio/SpoolmanScale-NG#readme",
   nullptr
 };
 
-// The pages a swipe walks through, in the order of the overview: the manual,
-// then the four tiles row by row. The printers page stands alone.
-static const int QR_PAGE_ORDER[] = { QR_DOCS, 0, 1, 2, 3 };
+// The pages a swipe walks through, in the order of the overview: Manual, GitHub.
+// The printers page stands alone.
+static const int QR_PAGE_ORDER[] = { QR_DOCS, 1 };
 static constexpr int QR_PAGE_COUNT = sizeof(QR_PAGE_ORDER) / sizeof(QR_PAGE_ORDER[0]);
 
 // The overview: the manual across the top, the four others two by two.
@@ -82,7 +82,7 @@ static const char* qrTitle(int idx) {
 // English, as in the browser's link.
 static const char* qrUrl(int idx) {
   if (idx != QR_PRINTERS) return QR_URLS[idx];
-  return g_lang == LANG_DE ? DOCS_URL "de/use/printers/" : DOCS_URL "use/printers/";
+  return DOCS_URL;
 }
 
 // What stands under the title, the address without its scheme.
@@ -328,13 +328,10 @@ void showInfoScreen() {
 
   infoVersionLine(scr_info);
 
-  const int x1 = INFO_X0 + INFO_TILE_W + INFO_TILE_GAP;
-  const int y1 = INFO_DOCS_Y + INFO_ROW_STEP, y2 = y1 + INFO_ROW_STEP;
-  infoTile(scr_info, INFO_X0, INFO_DOCS_Y, 480 - 2 * INFO_X0, QR_DOCS, STR_QR_DOCS_DESC);
-  infoTile(scr_info, INFO_X0, y1, INFO_TILE_W, 0, STR_INFO_SUB_KOFI);
-  infoTile(scr_info, x1,      y1, INFO_TILE_W, 1, STR_INFO_SUB_GITHUB);
-  infoTile(scr_info, INFO_X0, y2, INFO_TILE_W, 2, STR_INFO_SUB_DISCORD);
-  infoTile(scr_info, x1,      y2, INFO_TILE_W, 3, STR_INFO_SUB_MAKER);
+  const int full_w = 480 - 2 * INFO_X0;
+  const int y1 = INFO_DOCS_Y + INFO_ROW_STEP;
+  infoTile(scr_info, INFO_X0, INFO_DOCS_Y, full_w, QR_DOCS, STR_QR_DOCS_DESC);
+  infoTile(scr_info, INFO_X0, y1,          full_w, 1,       STR_INFO_SUB_GITHUB);
 
   // The disclaimer only existed in the web interface and the README, so
   // anyone who never opened either never saw it. The device is called

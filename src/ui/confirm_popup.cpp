@@ -493,7 +493,7 @@ void showConfirmPopup(const char* msg, int action) {
   if (action == 1) {                       // dried today
     icon = LV_SYMBOL_TINT;  icon_col = UI_COL_DRY;
   } else if (action == 3) {                // archive spool
-    icon = LV_SYMBOL_TRASH; icon_col = UI_COL_ARCHIVE_TEXT;
+    icon = LV_SYMBOL_DIRECTORY; icon_col = UI_COL_ARCHIVE_TEXT;
   } else {                                 // long text, e.g. discard address
     q_font = &lv_font_montserrat_ext_16;
     box_h  = 250;

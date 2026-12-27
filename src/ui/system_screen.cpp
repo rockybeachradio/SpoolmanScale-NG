@@ -22,6 +22,7 @@
 #include "reboot_popup.h"
 #include "theme.h"
 #include "diagnostics_screen.h"
+#include "display_screen.h"
 
 
 void showLanguageScreen();
@@ -162,6 +163,18 @@ void buildSystemScreen() {
 
   // Ordered by how often it is reached, with the two that cannot be taken
   // back at the bottom behind their own styling.
+  addRow(list, LV_SYMBOL_IMAGE, T(STR_DISPLAY_TITLE), T(STR_SYS_DISPLAY_SUB),
+    [](lv_event_t *e){ logSD("BTN: System -> Display"); showDisplaySubScreen(DISP_PAGE_DISPLAY); });
+
+  addRow(list, LV_SYMBOL_CHARGE, T(STR_ENERGY_TITLE), T(STR_SYS_ENERGY_SUB),
+    [](lv_event_t *e){ logSD("BTN: System -> Energy"); showDisplaySubScreen(DISP_PAGE_ENERGY); });
+
+  addRow(list, LV_SYMBOL_VOLUME_MAX, T(STR_SOUND_TITLE), T(STR_SOUND_SUB),
+    [](lv_event_t *e){ logSD("BTN: System -> Sound"); showDisplaySubScreen(DISP_PAGE_SOUND); });
+
+  addRow(list, LV_SYMBOL_EDIT, T(STR_SLIM_LAYOUT_TAB), T(STR_SYS_LAYOUT_SUB),
+    [](lv_event_t *e){ logSD("BTN: System -> Layout"); showDisplaySubScreen(DISP_PAGE_LAYOUT); });
+
   addRow(list, LV_SYMBOL_WIFI, T(STR_WEB_TITLE), T(STR_BTN_WEB_SUB),
     [](lv_event_t *e){ logSD("BTN: System -> Web"); showWebScreen(); });
 

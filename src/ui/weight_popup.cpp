@@ -316,36 +316,32 @@ static void wpShowOptions();
 
 static void wpBuildBottom(lv_obj_t *box, int y) {
   const bool archive = !sm_archived;
+  const int half_w = (WP_INNER_W - WP_GAP) / 2;
   int x = WP_X;
   if (archive) {
     // Quiet on purpose: rarely wanted, and the question behind it catches a
     // stray tap.
-    lv_obj_t *b = wpButton(box, x, y, WP_ARCHIVE_W, WP_BOTTOM_H);
+    lv_obj_t *b = wpButton(box, x, y, half_w, WP_BOTTOM_H);
     lv_obj_set_style_bg_color(b, lv_color_hex(UI_COL_SURFACE), 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(UI_COL_ARCHIVE_BG_PRESSED), LV_STATE_PRESSED);
     // A 1 px outline in the faint tone read as no button at all on the panel.
     lv_obj_set_style_border_width(b, UI_ARCHIVE_BORDER_W, 0);
     lv_obj_set_style_border_color(b, lv_color_hex(UI_COL_ARCHIVE_BG_PRESSED), 0);
     char buf[40];
-    snprintf(buf, sizeof(buf), LV_SYMBOL_TRASH "  %s", T(STR_WP_ARCHIVE));
+    snprintf(buf, sizeof(buf), LV_SYMBOL_DIRECTORY "  %s", T(STR_WP_ARCHIVE));
     lv_obj_center(wpLabel(b, buf, UI_FONT_SMALL, UI_COL_ARCHIVE_TEXT));
     lv_obj_add_event_cb(b, [](lv_event_t *e) {
       closeWeightPopups();
       showConfirmPopup(T(STR_ARCHIVE_CONFIRM), 3);
     }, LV_EVENT_CLICKED, NULL);
-    x += WP_ARCHIVE_W + WP_GAP;
+    x += half_w + WP_GAP;
   }
-  const int w = (WP_X + WP_INNER_W - x - WP_GAP) / 2;
-  lv_obj_t *opt = wpButton(box, x, y, w, WP_BOTTOM_H);
+  const int opt_w = archive ? (WP_INNER_W - half_w - WP_GAP) : WP_INNER_W;
+  lv_obj_t *opt = wpButton(box, x, y, opt_w, WP_BOTTOM_H);
   char buf[40];
   snprintf(buf, sizeof(buf), LV_SYMBOL_SETTINGS "  %s", T(STR_WP_OPTIONS));
   lv_obj_center(wpLabel(opt, buf, UI_FONT_SMALL, UI_COL_INK_2));
   lv_obj_add_event_cb(opt, [](lv_event_t *e) { wpShowOptions(); }, LV_EVENT_CLICKED, NULL);
-
-  lv_obj_t *close = wpButton(box, x + w + WP_GAP, y, w, WP_BOTTOM_H);
-  lv_obj_center(wpLabel(close, T(STR_BT_CLOSE), UI_FONT_SMALL, UI_COL_INK_2));
-  styleLeaveButton(close);
-  lv_obj_add_event_cb(close, [](lv_event_t *e) { closeWeightPopups(); }, LV_EVENT_CLICKED, NULL);
 }
 
 // fresh: a new look at the pad. Coming back from Options keeps the reading

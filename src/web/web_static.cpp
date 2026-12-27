@@ -383,7 +383,7 @@ static const char APP_CSS[] PROGMEM =
       // of them, the primary one for Ko-fi. They used to sit at 3.64:1 text on
       // a fill darker than any real button, with a 1.20:1 border - text on a
       // hint of surface, not something that reads as pressable.
-      ".links{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}"
+      ".links{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}"
       ".links a{display:flex;align-items:center;justify-content:center;gap:8px;"
       "padding:11px 8px;border-radius:9px;text-decoration:none;"
       "font-size:13.5px;font-weight:550;"

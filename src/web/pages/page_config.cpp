@@ -134,7 +134,7 @@ static void addSwitch(String &h, const char *id, bool on, int label, int hint) {
 // The manual's page on moving the reset wire to RSTPDN, with the photo of
 // the module. French readers get the English page, as the manual has no other.
 static const __FlashStringHelper* nfcResetDocsUrl() {
-  return g_lang == LANG_DE ? F(DOCS_URL "de/help/pn532-reset/") : F(DOCS_URL "help/pn532-reset/");
+  return F(DOCS_URL);
 }
 
 // Waking by tag needs pin 8 and, on a PN532, the reset wire verified on the

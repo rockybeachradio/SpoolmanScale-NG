@@ -672,7 +672,7 @@ bool labelRenderTest(const LabelPrinterConfig& printer, LabelRaster* out) {
   const char* lines[] = { T(STR_LBL_TEST_DONATE) };
   // Always the standard arrangement: the test print checks the printer, not
   // the template.
-  const LabelContent c{ &d, lines, 1, true, "https://" DONATION_URL, "test" };
+  const LabelContent c{ &d, lines, 1, true, REPO_URL, "test" };
   return renderLabel(printer, labelLayoutDefault(), c, out);
 }
 

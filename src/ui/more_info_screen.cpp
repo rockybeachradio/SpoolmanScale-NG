@@ -1165,8 +1165,32 @@ void buildMoreInfoScreen() {
   lv_obj_set_style_text_color(v_uuid, lv_color_hex(UI_COL_ID_TEXT), 0);
   lv_obj_set_style_text_font(v_uuid, &lv_font_montserrat_ext_16, 0);
   lv_obj_set_pos(v_uuid, CA, R4 + VF16);
-  lv_obj_set_size(v_uuid, 330, lv_font_get_line_height(&lv_font_montserrat_ext_16));  // shortened to make room for Unlink button
+  const bool show_archive = (sm_found && sm_id > 0 && !sm_archived);
+  lv_obj_set_size(v_uuid, show_archive ? 200 : 330, lv_font_get_line_height(&lv_font_montserrat_ext_16));
   lv_label_set_long_mode(v_uuid, LV_LABEL_LONG_DOT);
+
+  // Archive button - left of Unlink when the spool is not yet archived
+  if (show_archive) {
+    lv_obj_t *btn_arch = lv_btn_create(box);
+    lv_obj_set_size(btn_arch, 122, 34);
+    lv_obj_set_pos(btn_arch, 220, R4);
+    lv_obj_set_style_radius(btn_arch, 8, 0);
+    lv_obj_set_style_bg_color(btn_arch, lv_color_hex(UI_COL_SURFACE), 0);
+    lv_obj_set_style_bg_color(btn_arch, lv_color_hex(UI_COL_ARCHIVE_BG_PRESSED), LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(btn_arch, UI_ARCHIVE_BORDER_W, 0);
+    lv_obj_set_style_border_color(btn_arch, lv_color_hex(UI_COL_ARCHIVE_BG_PRESSED), 0);
+    lv_obj_set_style_shadow_width(btn_arch, 0, 0);
+    lv_obj_t *lbl_arch = lv_label_create(btn_arch);
+    char buf_arch[40];
+    snprintf(buf_arch, sizeof(buf_arch), LV_SYMBOL_DIRECTORY " %s", T(STR_WP_ARCHIVE));
+    lv_label_set_text(lbl_arch, buf_arch);
+    lv_obj_set_style_text_color(lbl_arch, lv_color_hex(UI_COL_ARCHIVE_TEXT), 0);
+    lv_obj_set_style_text_font(lbl_arch, &lv_font_montserrat_ext_14, 0);
+    lv_obj_center(lbl_arch);
+    lv_obj_add_event_cb(btn_arch, [](lv_event_t *e) {
+      showConfirmPopup(T(STR_ARCHIVE_CONFIRM), 3);
+    }, LV_EVENT_CLICKED, NULL);
+  }
 
   // Unlink button - bottom right, only visible when spool is linked (sm_found && sm_id > 0)
   if (sm_found && sm_id > 0) {
