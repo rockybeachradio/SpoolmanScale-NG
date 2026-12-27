@@ -71,7 +71,10 @@ static uint32_t s_flash_total = 0;
 // Update.hasError(), which is also false when Update was never started - a
 // refused or failed begin() ended in a "success" page and a restart into
 // whatever was there before.
-static bool s_upload_ok = false;
+static bool s_upload_ok    = false;
+static bool s_chunk_active = false;
+static bool s_chunk_ok     = false;
+static uint8_t s_chunk_err = 0;
 
 // What the multipart envelope adds on top of the image: boundary lines and
 // the part header. A few hundred bytes; this is the slack the size check
@@ -350,23 +353,37 @@ static String body() {
          // bytes can be counted on the way out, and then the same wait for the
          // device to come back that the GitHub install has (Nikolai, 26.09.2026).
          "function fwSay(t){var m=document.getElementById('fwmsg');m.className='msg bad';m.textContent=t;}"
-         "function fwUpload(e){e.preventDefault();"
+         "async function fwUpload(e){e.preventDefault();"
          "var inp=document.querySelector('#fwform input[type=file]'),f=inp&&inp.files[0];if(!f)return;"
          "if(SLOT&&f.size>SLOT){fwSay(G.toobig.replace('{s}',mb(SLOT)));return;}"
+         "fwSay('');"
          "rModal(false,G.uploading,G.keep);"
          "var s=document.getElementById('rsec'),bar=document.getElementById('rbar'),"
-         "bi=document.getElementById('rbari'),sent=false;bar.style.display='block';"
-         "var fd=new FormData();fd.append('firmware',f,f.name);"
-         "var x=new XMLHttpRequest();x.open('POST','/update');"
-         "x.upload.onprogress=function(ev){if(!ev.lengthComputable)return;"
-         "var p=Math.round(ev.loaded*100/ev.total);bi.style.width=p+'%';"
-         "s.textContent=mb(ev.loaded)+' / '+mb(ev.total)+' - '+p+' %';if(p>=100)sent=true;};"
-         "x.onload=function(){if(x.status===200&&x.responseText.indexOf('&#10003;')>=0)fwBack();"
-         "else{document.getElementById('rbox').style.display='none';fwSay(G.upfail);}};"
-         // A drop after the last byte is the restart overtaking the reply.
-         "x.onerror=function(){if(sent)fwBack();"
-         "else{document.getElementById('rbox').style.display='none';fwSay(G.upfail);}};"
-         "x.send(fd);}"
+         "bi=document.getElementById('rbari');bar.style.display='block';bi.style.width='0%';"
+         "var CHUNK=262144,started=false,finishing=false;"
+         "try{"
+         "var r0=await fetch('/api/ota/start?size='+f.size,{method:'POST'});"
+         "var d0=await r0.json().catch(function(){return {};});"
+         "if(!r0.ok||!d0.ok)throw new Error(d0.error||('HTTP '+r0.status));"
+         "started=true;if(d0.chunk&&d0.chunk>0)CHUNK=d0.chunk;"
+         "for(var off=0;off<f.size;off+=CHUNK){"
+         "var end=Math.min(off+CHUNK,f.size);"
+         "var fd=new FormData();fd.append('chunk',f.slice(off,end),'chunk.bin');"
+         "var rc=await fetch('/api/ota/chunk?offset='+off,{method:'POST',body:fd});"
+         "var dc=await rc.json().catch(function(){return {};});"
+         "if(!rc.ok||!dc.ok)throw new Error(dc.error||('HTTP '+rc.status));"
+         "var p=Math.min(100,Math.round(end*100/f.size));bi.style.width=p+'%';"
+         "s.textContent=mb(end)+' / '+mb(f.size)+' - '+p+' %';}"
+         "finishing=true;"
+         "var rf=await fetch('/api/ota/finish',{method:'POST'});"
+         "var df=await rf.json().catch(function(){return {};});"
+         "if(!rf.ok||!df.ok)throw new Error(df.error||('HTTP '+rf.status));"
+         "fwBack();"
+         "}catch(err){"
+         "if(finishing){fwBack();return;}"
+         "if(started)fetch('/api/ota/abort',{method:'POST'}).catch(function(){});"
+         "document.getElementById('rbox').style.display='none';"
+         "fwSay(G.upfail+(err&&err.message?': '+err.message:''));}}"
          // Back once /status.json answers again - after it was seen gone, or
          // after long enough that a missed gap cannot reload the old build.
          "function fwBack(){document.getElementById('rtitle').textContent=G.restarting;"
@@ -701,6 +718,152 @@ static void routesTail(WebServer &srv) {
     strncpy(gh_web_flash_tag, gh_latest_version, sizeof(gh_web_flash_tag) - 1);
     gh_web_flash_tag[sizeof(gh_web_flash_tag) - 1] = '\0';
     gh_web_flash_pending = true;
+    srv.send(200, "application/json", "{\"ok\":true}");
+  });
+
+  // Chunked OTA upload (256 KB per request) so reverse proxies like Nginx
+  // Proxy Manager do not hit default 1 MB body limits or 60 s read timeouts.
+  srv.on("/api/ota/start", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_MAINT, label())) return;
+    if (otaBusy()) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"busy\"}");
+      return;
+    }
+    const uint32_t total = (uint32_t)strtoul(srv.arg("size").c_str(), nullptr, 10);
+    const uint32_t slot  = partitionLayout().app_slot_bytes;
+    if (total == 0) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"empty\"}");
+      return;
+    }
+    if (slot > 0 && total > slot) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"too_big\"}");
+      return;
+    }
+    if (!Update.begin(total, U_FLASH)) {
+      logSDf("OTA chunk start failed: size=%u err=%u", (unsigned)total, (unsigned)Update.getError());
+      srv.send(500, "application/json", "{\"ok\":false,\"error\":\"begin_failed\"}");
+      return;
+    }
+    ota_upload_active = true;
+    s_chunk_active    = true;
+    s_chunk_ok        = true;
+    s_chunk_err       = 0;
+    ota_upload_done   = 0;
+    ota_upload_total  = total;
+    ota_last_paint    = 0;
+    logSDf("OTA: chunked browser upload start (%u bytes)", (unsigned)total);
+    otaGithubOverlayShow();
+    otaGithubOverlayProgress(0, total);
+    if (lbl_ota_status) lv_label_set_text(lbl_ota_status, T(STR_OTA_UPLOADING));
+    lv_timer_handler();
+    srv.send(200, "application/json", "{\"ok\":true,\"chunk\":262144}");
+  });
+
+  srv.on("/api/ota/chunk", HTTP_POST,
+    [&srv]() {
+      if (!webRequire(srv, GATE_MAINT, label())) return;
+      if (!s_chunk_active || !ota_upload_active) {
+        srv.send(409, "application/json", "{\"ok\":false,\"error\":\"not_started\"}");
+        return;
+      }
+      if (!s_chunk_ok) {
+        Update.abort();
+        ota_upload_active = false;
+        s_chunk_active    = false;
+        otaGithubOverlayHide();
+        otaBrowserShowUploadFailed();
+        srv.send(500, "application/json",
+                 String("{\"ok\":false,\"error\":\"write_failed\",\"code\":") + (unsigned)s_chunk_err + "}");
+        return;
+      }
+      srv.send(200, "application/json",
+               String("{\"ok\":true,\"done\":") + (unsigned long)ota_upload_done + "}");
+    },
+    [&srv]() {
+      HTTPUpload& upload = srv.upload();
+      if (upload.status == UPLOAD_FILE_START) {
+        if (!webAllowed(srv, GATE_MAINT) || !s_chunk_active || !ota_upload_active) {
+          s_chunk_ok = false;
+          return;
+        }
+        const uint32_t expect = (uint32_t)strtoul(srv.arg("offset").c_str(), nullptr, 10);
+        if (expect != ota_upload_done) {
+          logSDf("OTA chunk offset mismatch: got %u expected %u",
+                 (unsigned)expect, (unsigned)ota_upload_done);
+          s_chunk_ok = false;
+          s_chunk_err = 99;
+          return;
+        }
+        s_chunk_ok = true;
+      } else if (upload.status == UPLOAD_FILE_WRITE) {
+        if (!s_chunk_ok || !s_chunk_active) return;
+        if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+          s_chunk_err = Update.getError();
+          logSDf("OTA chunk write failed at %u, err %u",
+                 (unsigned)ota_upload_done, (unsigned)s_chunk_err);
+          s_chunk_ok = false;
+          return;
+        }
+        ota_upload_done += upload.currentSize;
+        if (millis() - ota_last_paint >= OTA_PROGRESS_MS) {
+          ota_last_paint = millis();
+          otaGithubOverlayProgress(ota_upload_done, ota_upload_total);
+          if (lbl_ota_status) {
+            char line[48];
+            otaProgressLine(line, sizeof(line), ota_upload_done, ota_upload_total);
+            lv_label_set_text(lbl_ota_status, line);
+            lv_refr_now(NULL);
+          }
+        }
+      } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        s_chunk_ok = false;
+      }
+    }
+  );
+
+  srv.on("/api/ota/finish", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_MAINT, label())) return;
+    if (!s_chunk_active || !ota_upload_active) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"not_started\"}");
+      return;
+    }
+    const bool ok = (ota_upload_done == ota_upload_total) && Update.end(true);
+    const uint8_t err = ok ? 0 : Update.getError();
+    ota_upload_active = false;
+    s_chunk_active    = false;
+    if (!ok) {
+      Update.abort();
+      otaGithubOverlayHide();
+      otaBrowserShowUploadFailed();
+      soundPlay(SND_UPDATE_FAIL);
+      logSDf("OTA: chunked finish failed (done=%u total=%u err=%u)",
+             (unsigned)ota_upload_done, (unsigned)ota_upload_total, (unsigned)err);
+      srv.send(500, "application/json",
+               String("{\"ok\":false,\"error\":\"verify_failed\",\"code\":") + (unsigned)err + "}");
+      return;
+    }
+    logSDf("OTA: chunked browser upload complete (%u bytes)", (unsigned)ota_upload_done);
+    otaGithubOverlayProgress(ota_upload_total, ota_upload_total);
+    srv.send(200, "application/json", "{\"ok\":true}");
+    soundPlay(SND_UPDATE_OK);
+    if (lbl_ota_status) lv_label_set_text(lbl_ota_status, T(STR_OTA_SUCCESS));
+    lv_timer_handler();
+    delay(1200);
+    logSD("Reboot: OTA chunked browser update success");
+    ESP.restart();
+  });
+
+  srv.on("/api/ota/abort", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_MAINT, label())) return;
+    if (s_chunk_active) {
+      Update.abort();
+      ota_upload_active = false;
+      s_chunk_active    = false;
+      ota_upload_done   = 0;
+      ota_upload_total  = 0;
+      otaGithubOverlayHide();
+      logSD("OTA: chunked upload aborted by client");
+    }
     srv.send(200, "application/json", "{\"ok\":true}");
   });
 

@@ -11,6 +11,7 @@
 #include "hardware/sd_logger.h"
 #include "services/backend.h"
 #include "services/backend_profiles.h"
+#include "ui/main_screen.h"
 #include "ui/theme.h"
 #include "web/web_access.h"
 #include "web/web_shell.h"
@@ -101,7 +102,50 @@ static String body() {
   String h;
   h.reserve(9600);
   h += FPSTR(THEME_CSS);
-  h += F("<div class='grid'><div class='card wide'><h2>");
+  h += F("<div class='grid'>");
+
+  // Display Layout card (NG <-> Detail + Header Clock), takes effect live.
+  {
+    const bool slim = mainScreenSlim();
+    const bool clk  = mainScreenClockEnabled();
+    h += F("<div class='card wide'><h2>");
+    h += T(STR_SLIM_LAYOUT_TAB);
+    h += F("</h2><div class='rows'><div class='row' style='align-items:center'><div><div class='clbl'>");
+    h += T(STR_SLIM_LAYOUT_CAPTION);
+    h += F("</div><div class='hint'>");
+    if (g_lang == LANG_DE)      h += F("NG (2 Karten, OLED-Schwarz) oder Detail (Original-Ansicht). Sofort aktiv ohne Neustart.");
+    else if (g_lang == LANG_FR) h += F("NG (2 cartes, noir OLED) ou Détail (vue d'origine). Actif aussitôt sans redémarrage.");
+    else                        h += F("NG (2 cards, OLED black) or Detail (original view). Applies immediately without reboot.");
+    h += F("</div></div><div class='cchips'>"
+           "<button type='button' class='cchip' id='ly-ng' aria-pressed='");
+    h += slim ? F("true") : F("false");
+    h += F("'>NG</button><button type='button' class='cchip' id='ly-dt' aria-pressed='");
+    h += slim ? F("false") : F("true");
+    h += F("'>");
+    h += T(STR_SLIM_MODE_DETAIL);
+    h += F("</button></div></div>"
+           "<div class='row' style='align-items:center'><div><div class='clbl'>");
+    h += T(STR_SLIM_CLOCK_TITLE);
+    h += F("</div><div class='hint'>");
+    h += T(STR_SLIM_CLOCK_SUB);
+    h += F("</div></div><label class='switch'><input type='checkbox' id='ly-clk'");
+    if (clk) h += F(" checked");
+    h += F("><i></i></label></div></div><span class='msg' id='ly-msg'></span>"
+           "<p class='hint' style='margin-top:10px'>");
+    if (g_lang == LANG_DE) {
+      h += F("Hinweis: Die Farb-Themes unten gelten für diese Weboberfläche und für das Display im <b>Detail</b>-Modus. "
+             "Im <b>NG</b>-Modus nutzt das Display seine feste tiefschwarze OLED-Palette.");
+    } else if (g_lang == LANG_FR) {
+      h += F("Remarque : les thèmes de couleur ci-dessous s'appliquent à cette interface web et à l'écran en mode <b>Détail</b>. "
+             "En mode <b>NG</b>, l'écran conserve sa palette noire OLED.");
+    } else {
+      h += F("Note: Colour themes below apply to this WebUI and to the display in <b>Detail</b> mode. "
+             "In <b>NG</b> mode the display uses its fixed OLED-black palette.");
+    }
+    h += F("</p></div>");
+  }
+
+  h += F("<div class='card wide'><h2>");
   h += T(STR_W_C_THEME);
   h += F("</h2><p class='hint' style='margin-bottom:14px'>");
   h += T(STR_W_THEME_HINT);
@@ -367,6 +411,17 @@ static String body() {
          "setTimeout(function(){location.reload();},9000);});});});"
          "getJson('/api/theme').then(function(d){if(d)render(d);"
          "else flash('tmsg',WS.err,true);});"
+         "function setLay(isNg){post('/api/layout',isNg?'1':'0').then(function(r){"
+         "if(r.ok){$('ly-ng').setAttribute('aria-pressed',isNg?'true':'false');"
+         "$('ly-dt').setAttribute('aria-pressed',isNg?'false':'true');}"
+         "flash('ly-msg',r.ok?WS.ok:WS.err,!r.ok,3500);});}"
+         "$('ly-ng').addEventListener('click',function(){setLay(true);});"
+         "$('ly-dt').addEventListener('click',function(){setLay(false);});"
+         "$('ly-clk').addEventListener('change',function(){"
+         "var on=$('ly-clk').checked;"
+         "post('/api/clock',on?'1':'0').then(function(r){"
+         "if(!r.ok)$('ly-clk').checked=!on;"
+         "flash('ly-msg',r.ok?WS.ok:WS.err,!r.ok,3500);});});"
          "</script>");
   return h;
 }
@@ -493,6 +548,32 @@ static void routes(WebServer &srv) {
 
   // Body: "1" or "0". The web pages take light or dark from the browser, or
   // the scale's palette. Nothing on the panel changes, so no restart.
+  srv.on("/api/layout", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_THEME))) return;
+    const String b = srv.arg("plain");
+    if (b != "0" && b != "1") {
+      srv.send(400, "application/json", "{\"ok\":false}");
+      return;
+    }
+    const bool slim = (b == "1");
+    setMainScreenSlim(slim);
+    logSDf("Web: layout -> %s", slim ? "NG" : "Detail");
+    srv.send(200, "application/json", slim ? "{\"ok\":true,\"slim\":true}" : "{\"ok\":true,\"slim\":false}");
+  });
+
+  srv.on("/api/clock", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_THEME))) return;
+    const String b = srv.arg("plain");
+    if (b != "0" && b != "1") {
+      srv.send(400, "application/json", "{\"ok\":false}");
+      return;
+    }
+    const bool on = (b == "1");
+    setMainScreenClockEnabled(on);
+    logSDf("Web: header clock -> %s", on ? "ON" : "OFF");
+    srv.send(200, "application/json", on ? "{\"ok\":true,\"v\":1}" : "{\"ok\":true,\"v\":0}");
+  });
+
   srv.on("/api/theme/web", HTTP_POST, [&srv]() {
     if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_THEME))) return;
     const String b = srv.arg("plain");

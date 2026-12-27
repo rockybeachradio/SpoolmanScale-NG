@@ -51,9 +51,10 @@ bool webGateOpen(WebGate g);
 // password, and the status page says so. Digits only, because the device has
 // a numpad and nothing else to type it with.
 #define WEB_PASS_MIN  4
-#define WEB_PASS_MAX  8
+#define WEB_PASS_MAX  64
 bool webHasPassword();
-void webSetPassword(const char *digits);
+bool webVerifyPassword(const char *candidate);
+void webSetPassword(const char *pass);
 
 // The same verdict webRequire() reaches, without answering. For the one
 // handler that runs before there is a reply to give: the upload chunk

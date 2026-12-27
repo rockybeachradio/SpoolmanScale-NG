@@ -4,6 +4,10 @@
 #include "web/web_pages.h"
 
 #include <Arduino.h>
+#include <WiFi.h>
+#include <esp_system.h>
+#include "hardware/scale.h"
+#include "hardware/nfc.h"
 
 #include "app/app_state.h"
 #include "app/deferred_actions.h"
@@ -191,6 +195,111 @@ static String signalBars() {
   return s;
 }
 
+
+static const char* resetReasonWeb(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON:   return "PowerOn";
+    case ESP_RST_SW:        return "SW";
+    case ESP_RST_PANIC:     return "Panic";
+    case ESP_RST_INT_WDT:   return "IntWDT";
+    case ESP_RST_TASK_WDT:  return "TaskWDT";
+    case ESP_RST_WDT:       return "WDT";
+    case ESP_RST_DEEPSLEEP: return "DeepSleep";
+    case ESP_RST_BROWNOUT:  return "Brownout";
+    case ESP_RST_EXT:       return "Ext";
+    default:                return "Other";
+  }
+}
+
+static String diagnosticsJson() {
+  char badge[40], sub[128];
+  String j;
+  j.reserve(900);
+  j += F("{\"items\":[");
+
+  auto addItem = [&](const char *id, const char *title, const char *state,
+                     const char *b, const char *s, bool comma) {
+    if (comma) j += ',';
+    j += F("{\"id\":\"");    j += id;
+    j += F("\",\"title\":\""); j += jsonEsc(title);
+    j += F("\",\"state\":\""); j += state;
+    j += F("\",\"badge\":\""); j += jsonEsc(b);
+    j += F("\",\"sub\":\"");   j += jsonEsc(s);
+    j += F("\"}");
+  };
+
+  if (!g_scale_fitted) {
+    addItem("scale", g_lang == LANG_DE ? "Waage" : (g_lang == LANG_FR ? "Balance" : "Scale"),
+            "muted", "Disabled", "Load cell disabled in settings", false);
+  } else if (scale_ready) {
+    const long est_raw = (long)zero_offset + lroundf(scale_weight_g * cal_factor);
+    snprintf(badge, sizeof(badge), "%s OK", scaleHardwareName());
+    snprintf(sub, sizeof(sub), "Net %.1f g · Raw %ld · Cal %.2f",
+             (double)scale_weight_g, est_raw, (double)cal_factor);
+    addItem("scale", g_lang == LANG_DE ? "Waage" : (g_lang == LANG_FR ? "Balance" : "Scale"),
+            "ok", badge, sub, false);
+  } else {
+    snprintf(badge, sizeof(badge), "%s", scaleHardwareName());
+    snprintf(sub, sizeof(sub), "Not ready · Zero %ld · Cal %.2f",
+             (long)zero_offset, (double)cal_factor);
+    addItem("scale", g_lang == LANG_DE ? "Waage" : (g_lang == LANG_FR ? "Balance" : "Scale"),
+            "bad", badge, sub, false);
+  }
+
+  const char *uid = g_tag.uid_str[0] ? g_tag.uid_str
+                  : (spoolman_queried_uid[0] ? spoolman_queried_uid : "—");
+  snprintf(badge, sizeof(badge), "%s", nfcChipName());
+  snprintf(sub, sizeof(sub), "%s · Last UID: %s", nfc_ok ? "Ready" : "Offline", uid);
+  addItem("nfc", g_lang == LANG_DE ? "NFC-Leser" : (g_lang == LANG_FR ? "Lecteur NFC" : "NFC Reader"),
+          nfc_ok ? "ok" : "bad", badge, sub, true);
+
+  if (wifi_ok && WiFi.status() == WL_CONNECTED) {
+    const int rssi = WiFi.RSSI();
+    const char *st = (rssi >= -68) ? "ok" : (rssi >= -80 ? "warn" : "bad");
+    snprintf(badge, sizeof(badge), "%d dBm", rssi);
+    snprintf(sub, sizeof(sub), "%s · %s",
+             WiFi.SSID().c_str(), wifiManagerLocalIP().toString().c_str());
+    addItem("wifi", g_lang == LANG_DE ? "WLAN" : "Wi-Fi", st, badge, sub, true);
+  } else {
+    addItem("wifi", g_lang == LANG_DE ? "WLAN" : "Wi-Fi", "bad", "Offline",
+            cfg_wifi_ssid[0] ? cfg_wifi_ssid : "Not configured", true);
+  }
+
+  if (!backendIsConfigured()) {
+    addItem("backend", "Backend", "muted", "Unset", "No backend server configured", true);
+  } else {
+    const char *host = backendHost();
+    snprintf(sub, sizeof(sub), "%s · %s", backendName(), (host && host[0]) ? host : "—");
+    addItem("backend", "Backend", sm_reachable ? "ok" : "bad",
+            sm_reachable ? "Online" : "Offline", sub, true);
+  }
+
+  const uint32_t free_heap = ESP.getFreeHeap() / 1024U;
+  const uint32_t min_heap  = ESP.getMinFreeHeap() / 1024U;
+  const uint32_t free_ps   = ESP.getFreePsram();
+  snprintf(badge, sizeof(badge), "%u KB", (unsigned)free_heap);
+  if (free_ps > 0) {
+    snprintf(sub, sizeof(sub), "Free Heap %u KB (min %u) · PSRAM %.1f MB",
+             (unsigned)free_heap, (unsigned)min_heap, (double)free_ps / (1024.0 * 1024.0));
+  } else {
+    snprintf(sub, sizeof(sub), "Free Heap %u KB (min %u)",
+             (unsigned)free_heap, (unsigned)min_heap);
+  }
+  const char *mst = (free_heap >= 40) ? "ok" : (free_heap >= 20 ? "warn" : "bad");
+  addItem("mem", g_lang == LANG_DE ? "Speicher" : (g_lang == LANG_FR ? "Mémoire" : "Memory"),
+          mst, badge, sub, true);
+
+  const uint32_t up = millis() / 1000U;
+  const uint32_t hh = up / 3600U, mm = (up % 3600U) / 60U, ss = up % 60U;
+  snprintf(badge, sizeof(badge), "%02u:%02u:%02u", (unsigned)hh, (unsigned)mm, (unsigned)ss);
+  snprintf(sub, sizeof(sub), "%s · Reset: %s", FW_VERSION, resetReasonWeb(esp_reset_reason()));
+  addItem("sys", g_lang == LANG_DE ? "System" : (g_lang == LANG_FR ? "Système" : "System"),
+          "ok", badge, sub, true);
+
+  j += F("]}");
+  return j;
+}
+
 static String body() {
   String h;
   h.reserve(7400);
@@ -370,6 +479,24 @@ static String body() {
   }
   h += F("</div>");
 
+  // ---- diagnostics ------------------------------------------------------
+  h += F("<div class='card wide'><h2>");
+  if (g_lang == LANG_DE)      h += F("Diagnose");
+  else if (g_lang == LANG_FR) h += F("Diagnostic");
+  else                        h += F("Diagnostics");
+  h += F("</h2><style>"
+         ".dglist{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}"
+         ".dgrow{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:10px;"
+         "background:var(--surface-2);border:1px solid var(--line-soft)}"
+         ".dgtop{display:flex;align-items:center;gap:8px}"
+         ".dgdot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ink-3)}"
+         ".dgdot.ok{background:var(--good)}.dgdot.warn{background:var(--warn)}.dgdot.bad{background:var(--bad)}"
+         ".dgt{font-weight:600;font-size:13.5px;color:var(--ink)}"
+         ".dgb{margin-left:auto;font-size:12px;font-weight:600;color:var(--ink-soft)}"
+         ".dgb.ok{color:var(--good)}.dgb.warn{color:var(--warn)}.dgb.bad{color:var(--bad)}"
+         ".dgs{font-size:12px;color:var(--ink-soft);padding-left:16px}"
+         "</style><div class='dglist' id='dglist'></div></div>");
+
   // ---- device -----------------------------------------------------------
   h += F("<div class='card wide'><h2>");
   h += T(STR_W_C_DEVICE);
@@ -395,7 +522,15 @@ static String body() {
          "const g=document.getElementById('diag');"
          "if(g&&d.diagText)g.textContent=d.diagText;"
          "}).catch(()=>{});}"
-         "setInterval(wtTick,2000);"
+         "function dgTick(){if(document.hidden)return;"
+         "fetch('/api/diagnostics',{cache:'no-store'}).then(r=>r.json()).then(d=>{"
+         "const box=document.getElementById('dglist');if(!box||!d||!d.items)return;"
+         "box.innerHTML=d.items.map(it=>'<div class=\"dgrow\"><div class=\"dgtop\">'"
+         "+'<span class=\"dgdot '+it.state+'\"></span><span class=\"dgt\">'+it.title+'</span>'"
+         "+'<span class=\"dgb '+it.state+'\">'+it.badge+'</span></div>'"
+         "+'<div class=\"dgs\">'+it.sub+'</div></div>').join('');"
+         "}).catch(()=>{});}"
+         "dgTick();setInterval(wtTick,2000);setInterval(dgTick,2000);"
          "document.addEventListener('visibilitychange',wtTick);"
          "const i2cB=document.getElementById('i2cbtn');"
          "if(i2cB)i2cB.addEventListener('click',()=>{"
@@ -441,6 +576,11 @@ static void routes(WebServer &srv) {
   srv.on("/status.json", HTTP_GET, [&srv]() {
     if (!webRequire(srv, GATE_OPEN, T(STR_W_NAV_STATUS))) return;
     srv.send(200, "application/json", statusJson());
+  });
+
+  srv.on("/api/diagnostics", HTTP_GET, [&srv]() {
+    if (!webRequire(srv, GATE_OPEN, T(STR_W_NAV_STATUS))) return;
+    srv.send(200, "application/json", diagnosticsJson());
   });
 
 }

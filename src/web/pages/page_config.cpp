@@ -16,6 +16,7 @@
 #include "web/web_pages.h"
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <WebServer.h>
 
 #include "app/app_state.h"
@@ -24,6 +25,7 @@
 #include "hardware/display.h"
 #include "hardware/fuel_gauge.h"
 #include "hardware/sd_logger.h"
+#include "hardware/sound.h"
 #include "services/device_name.h"
 #include "services/list_limits.h"
 #include "services/mdns_service.h"
@@ -259,26 +261,167 @@ static void addLimitsCard(String &h) {
 // The battery's switch only on a scale that has had a fuel gauge: on every
 // other one it would be a setting for something that is not there.
 static void addDisplayCard(String &h) {
+  int br = bright_normal;
+  if (br < 10) br = 10;
+  if (br > 255) br = 255;
+  const int br_pct = (br * 100 + 127) / 255;
+  uint16_t gain = displayGetUiGain();
+  if (gain < 100) gain = 100;
+  if (gain > 300) gain = 300;
+
   h += F("<div class='card'><h2>");
   h += T(STR_W_C_DISPLAY);
   h += F("</h2>");
+  h += F("<div class='field'><label>");
+  h += T(STR_BRIGHT_LABEL);
+  h += F("</label><div class='range'>"
+         "<input id='br' type='range' min='10' max='255' step='5' value='");
+  h += String(br);
+  h += F("' oninput=\"$('br-o').textContent=Math.round(this.value*100/255)+' %'\">"
+         "<output id='br-o'>");
+  h += String(br_pct);
+  h += F(" %</output></div><button id='br-b' class='quiet block' data-ic='ok'>");
+  h += T(STR_W_SAVE);
+  h += F("</button><span class='msg' id='br-s'></span></div>");
+
+  h += F("<div class='field'><label class='check'>"
+         "<span class='switch'><input type='checkbox' id='snd'");
+  if (g_sound_on) h += F(" checked");
+  h += F("><i></i></span><b>");
+  h += T(STR_SOUND_TITLE);
+  h += F("</b></label><span class='msg' id='snd-s'></span></div>");
+
   if (fuelGaugeSeen()) {
     addSwitch(h, "bp", g_bat_percent, STR_W_BAT_PCT, STR_W_BAT_PCT_HINT);
     h += F("</div>");
   }
+
   h += F("<div class='field'><label>");
   h += T(STR_W_GAIN);
   h += F("</label><div class='range'>"
          "<input id='gn' type='range' min='100' max='300' step='5' value='");
-  h += String(displayGetUiGain());
+  h += String(gain);
   h += F("' oninput='this.nextElementSibling.value=this.value'><output>");
-  h += String(displayGetUiGain());
+  h += String(gain);
   h += F("</output></div><span class='hint'>");
   h += T(STR_W_GAIN_HINT);
   h += F("</span></div>"
          "<button id='gn-b' class='quiet block' data-ic='ok'>");
   h += T(STR_W_SAVE);
   h += F("</button><span class='msg' id='gn-s'></span></div>");
+}
+
+static void addEnergyCard(String &h) {
+  auto tmoPos = [](int ms, int mn, int mx) -> int {
+    int m = ms / 60000;
+    if (m <= 0) return mx + 1;
+    if (m < mn) m = mn;
+    if (m > mx) m = mx;
+    return m;
+  };
+  const int pDim   = tmoPos(dim_timeout_ms,   1,  15);
+  const int pOff   = tmoPos(off_timeout_ms,   2,  30);
+  const int pSleep = tmoPos(sleep_timeout_ms, 3, 120);
+  auto tmoLbl = [](int pos, int mx) -> String {
+    if (pos > mx) return String(T(STR_SLIDER_OFF));
+    return String(pos) + " min";
+  };
+
+  h += F("<div class='card wide'><h2>");
+  h += T(STR_ENERGY_TITLE);
+  h += F("</h2><div class='field'><label>");
+  h += T(STR_DIM_LABEL);
+  h += F("</label><div class='range'>"
+         "<input id='en-dim' type='range' min='1' max='16' step='1' value='");
+  h += String(pDim);
+  h += F("' oninput='enLbl(this,15)'><output>");
+  h += tmoLbl(pDim, 15);
+  h += F("</output></div></div><div class='field'><label>");
+  h += T(STR_SCREENOFF_LABEL);
+  h += F("</label><div class='range'>"
+         "<input id='en-off' type='range' min='2' max='31' step='1' value='");
+  h += String(pOff);
+  h += F("' oninput='enLbl(this,30)'><output>");
+  h += tmoLbl(pOff, 30);
+  h += F("</output></div></div><div class='field'><label>");
+  h += T(STR_SLEEP_LABEL);
+  h += F("</label><div class='range'>"
+         "<input id='en-slp' type='range' min='3' max='121' step='1' value='");
+  h += String(pSleep);
+  h += F("' oninput='enLbl(this,120)'><output>");
+  h += tmoLbl(pSleep, 120);
+  h += F("</output></div><span class='hint'>");
+  if (g_lang == LANG_DE)      h += F("Ganz rechts = Aus (kein automatischer Timeout).");
+  else if (g_lang == LANG_FR) h += F("Tout à droite = Désactivé (aucun délai automatique).");
+  else                        h += F("Rightmost position = Off (no automatic timeout).");
+  h += F("</span></div><button id='en-b' class='quiet block' data-ic='ok'>");
+  h += T(STR_W_SAVE);
+  h += F("</button><span class='msg' id='en-s'></span></div>");
+}
+
+static void addLanguageCard(String &h) {
+  h += F("<div class='card wide'><h2>");
+  h += T(STR_LANG_TITLE);
+  h += F("</h2><div class='inrow'><select id='lng' style='flex:0 1 240px'>"
+         "<option value='0'");
+  if (g_lang == LANG_DE) h += F(" selected");
+  h += F(">Deutsch</option><option value='1'");
+  if (g_lang == LANG_EN) h += F(" selected");
+  h += F(">English</option><option value='2'");
+  if (g_lang == LANG_FR) h += F(" selected");
+  h += F(">Français</option></select><span class='hint' style='flex:1;margin:0'>");
+  if (g_lang == LANG_DE)      h += F("Gilt für Display und Weboberfläche.");
+  else if (g_lang == LANG_FR) h += F("S'applique à l'écran et à l'interface web.");
+  else                        h += F("Applies to both the display and this WebUI.");
+  h += F("</span></div><span class='msg' id='lng-s'></span></div>");
+}
+
+static void addPasswordCard(String &h) {
+  const bool has = webHasPassword();
+  h += F("<div class='card wide'><h2>");
+  h += T(STR_WEB_PASS_TITLE);
+  h += F(" <span class='pill");
+  h += has ? F(" ok") : F("");
+  h += F("' id='pw-st'>");
+  h += T(has ? STR_W_S_SET : STR_W_S_NOTSET);
+  h += F("</span></h2><p class='hint' style='margin-bottom:12px'>");
+  if (g_lang == LANG_DE) {
+    h += F("Schützt Einstellungen, Tags und Firmware-Updates im Browser per HTTP Basic Auth (4–64 Zeichen: Buchstaben, Zahlen, Sonderzeichen). "
+           "Das Display der Waage bleibt ohne Passwort bedienbar — dort kannst du es im Notfall unter <b>Einstellungen › System › Web-Oberfläche</b> deaktivieren.");
+  } else if (g_lang == LANG_FR) {
+    h += F("Protège Réglages, Tags et Firmware dans le navigateur (4 à 64 caractères : lettres, chiffres, symboles). "
+           "L'écran de la balance reste accessible sans mot de passe pour le désactiver en cas d'oubli sous <b>Réglages › Système › Interface web</b>.");
+  } else {
+    h += F("Protects Settings, Tags and Firmware in the browser via HTTP Basic Auth (4–64 characters: letters, digits, symbols). "
+           "The scale display stays unlocked — if forgotten, disable it directly on the device under <b>Settings › System › Web Interface</b>.");
+  }
+  h += F("</p>");
+  if (has) {
+    h += F("<div class='field'><label>");
+    if (g_lang == LANG_DE)      h += F("Aktuelles Passwort");
+    else if (g_lang == LANG_FR) h += F("Mot de passe actuel");
+    else                        h += F("Current password");
+    h += F("</label><input id='pw-cur' type='password' maxlength='64' autocomplete='current-password'></div>");
+  }
+  h += F("<div class='field'><label>");
+  if (g_lang == LANG_DE)      h += F("Neues Passwort (4–64 Zeichen)");
+  else if (g_lang == LANG_FR) h += F("Nouveau mot de passe (4–64 caractères)");
+  else                        h += F("New password (4–64 characters)");
+  h += F("</label><input id='pw-new' type='password' maxlength='64' autocomplete='new-password'></div>"
+         "<div class='inrow' style='flex-wrap:wrap;gap:8px'>"
+         "<button type='button' id='pw-save' data-ic='ok'>");
+  if (g_lang == LANG_DE)      h += F("Passwort speichern");
+  else if (g_lang == LANG_FR) h += F("Enregistrer le mot de passe");
+  else                        h += F("Save password");
+  h += F("</button>");
+  if (has) {
+    h += F("<button type='button' class='quiet' id='pw-off'>");
+    if (g_lang == LANG_DE)      h += F("Passwort deaktivieren");
+    else if (g_lang == LANG_FR) h += F("Désactiver le mot de passe");
+    else                        h += F("Disable password");
+    h += F("</button>");
+  }
+  h += F("</div><span class='msg' id='pw-s'></span></div>");
 }
 
 // The palette has its own page, reached from here rather than from a tab of
@@ -428,6 +571,26 @@ static void addScript(String &h) {
          // its section as a reload does.
          "openHash();window.addEventListener('hashchange',openHash);"
          "$('gn-b').addEventListener('click',setGain);"
+         "const EN_OFF=");
+  h += jsStr(T(STR_SLIDER_OFF));
+  h += F(";"
+         "function enLbl(el,mx){const v=+el.value;el.nextElementSibling.textContent=v>mx?EN_OFF:(v+' min');}"
+         "$('br-b').addEventListener('click',()=>postFlash('/api/brightness',$('br').value,'br-s'));"
+         "bindSwitch('snd','/api/sound');"
+         "$('en-b').addEventListener('click',()=>{"
+         "const d=+$('en-dim').value,o=+$('en-off').value,s=+$('en-slp').value;"
+         "postFlash('/api/energy',JSON.stringify({dim:d>15?0:d,off:o>30?0:o,sleep:s>120?0:s}),'en-s');});"
+         "$('lng').addEventListener('change',()=>{"
+         "post('/api/language',$('lng').value).then(r=>{"
+         "flash('lng-s',r.ok?WS.ok:WS.err,!r.ok,3000);if(r.ok)setTimeout(()=>location.reload(),350);});});"
+         "function sendPw(dis){"
+         "const cur=$('pw-cur')?$('pw-cur').value:'';"
+         "const nxt=dis?'':($('pw-new')?$('pw-new').value:'');"
+         "post('/api/web-password',JSON.stringify({current:cur,next:nxt,disable:!!dis})).then(r=>{"
+         "if(r.ok){flash('pw-s',WS.ok,false,3000);setTimeout(()=>location.reload(),600);}"
+         "else{flash('pw-s',r.d&&r.d.error?r.d.error:WS.err,true,5000);}});}"
+         "if($('pw-save'))$('pw-save').addEventListener('click',()=>sendPw(false));"
+         "if($('pw-off'))$('pw-off').addEventListener('click',()=>sendPw(true));"
          "load();"
          "</script>");
 }
@@ -449,12 +612,15 @@ static String body() {
   addLimitsCard(h);
   sectionClose(h);
   sectionOpen(h, "display", STR_TILE_DISPLAY, STR_W_SEC_DISPLAY_SUB);
-  addWakeCard(h);
   addDisplayCard(h);
+  addWakeCard(h);
+  addEnergyCard(h);
   sectionClose(h);
   addThemeRow(h);
   sectionOpen(h, "system", STR_TILE_SYSTEM, STR_W_SEC_SYSTEM_SUB);
+  addLanguageCard(h);
   addTimeZoneCard(h);
+  addPasswordCard(h);
   nfcResetCard(h);
   configBackupCard(h);
   sectionClose(h);
@@ -662,6 +828,97 @@ static void routes(WebServer &srv) {
     prefsPutUInt("ui_gain", (uint32_t)v);
     logSDf("Web: UI gain -> %d", v);
     srv.send(200, "application/json", String("{\"gain\":") + v + "}");
+  });
+
+  srv.on("/api/brightness", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    int v = srv.arg("plain").toInt();
+    if (v < 10) v = 10;
+    if (v > 255) v = 255;
+    bright_normal = v;
+    displaySetBrightness((uint8_t)v);
+    prefsPutUChar("bright", (uint8_t)v);
+    logSDf("Web: brightness -> %d", v);
+    srv.send(200, "application/json", String("{\"ok\":true,\"v\":") + v + "}");
+  });
+
+  srv.on("/api/sound", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    const bool on = (srv.arg("plain").toInt() != 0);
+    g_sound_on = on;
+    prefsPutBool("snd_on", on);
+    if (on) soundPlay(SND_TEST);
+    logSDf("Web: sound -> %s", on ? "ON" : "OFF");
+    srv.send(200, "application/json", on ? "{\"ok\":true,\"v\":1}" : "{\"ok\":true,\"v\":0}");
+  });
+
+  srv.on("/api/energy", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    JsonDocument doc;
+    if (deserializeJson(doc, srv.arg("plain")) != DeserializationError::Ok) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid json\"}");
+      return;
+    }
+    auto clampMin = [](int v, int mn, int mx) -> int {
+      if (v <= 0) return 0;
+      if (v < mn) return mn;
+      if (v > mx) return mx;
+      return v;
+    };
+    const int d = clampMin(doc["dim"]   | 0, 1,  15);
+    const int o = clampMin(doc["off"]   | 0, 2,  30);
+    const int s = clampMin(doc["sleep"] | 0, 3, 120);
+    dim_timeout_ms   = d * 60000;
+    off_timeout_ms   = o * 60000;
+    sleep_timeout_ms = s * 60000;
+    prefsPutUInt("dim_min",   (uint32_t)d);
+    prefsPutUInt("off_min",   (uint32_t)o);
+    prefsPutUInt("sleep_min", (uint32_t)s);
+    logSDf("Web: energy timeouts -> dim=%d off=%d sleep=%d min", d, o, s);
+    srv.send(200, "application/json", "{\"ok\":true}");
+  });
+
+  srv.on("/api/language", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    const int v = srv.arg("plain").toInt();
+    if (v < 0 || v >= LANG_COUNT) {
+      srv.send(400, "application/json", "{\"ok\":false}");
+      return;
+    }
+    g_lang = (Lang)v;
+    prefsPutUChar("lang", (uint8_t)v);
+    prefsPutBool("lang_set", true);
+    cfg_lang_set = true;
+    logSDf("Web: language -> %d", v);
+    srv.send(200, "application/json", "{\"ok\":true}");
+  });
+
+  srv.on("/api/web-password", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    JsonDocument doc;
+    if (deserializeJson(doc, srv.arg("plain")) != DeserializationError::Ok) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+      return;
+    }
+    const char *cur = doc["current"] | "";
+    const char *nxt = doc["next"]    | "";
+    const bool dis  = doc["disable"] | false;
+    if (webHasPassword() && !webVerifyPassword(cur)) {
+      srv.send(403, "application/json", "{\"ok\":false,\"error\":\"Current password incorrect\"}");
+      return;
+    }
+    if (dis) {
+      webSetPassword("");
+      srv.send(200, "application/json", "{\"ok\":true,\"set\":false}");
+      return;
+    }
+    const size_t len = strlen(nxt);
+    if (len < WEB_PASS_MIN || len > WEB_PASS_MAX) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Password must be 4-64 characters\"}");
+      return;
+    }
+    webSetPassword(nxt);
+    srv.send(200, "application/json", "{\"ok\":true,\"set\":true}");
   });
 }
 

@@ -155,14 +155,25 @@ void buildWebScreen() {
     char buf_s[56];
     copyT(buf_s, sizeof(buf_s), webHasPassword() ? STR_WEB_PASS_SET : STR_WEB_PASS_UNSET);
     lv_obj_t *help = nullptr;
+    const bool has_pw = webHasPassword();
     lv_obj_t *btn = makeListBtn(list, LV_SYMBOL_KEYBOARD, buf_t, buf_s,
-                                webHasPassword(), &help);
+                                has_pw, &help);
     if (help) lv_obj_add_event_cb(help, infoPopupEventCb, LV_EVENT_CLICKED,
                                   INFO_POPUP_ARG(STR_WEB_PASS, STR_WEB_PASS_INFO));
-    lv_obj_add_event_cb(btn, [](lv_event_t *e) {
-      logSD("BTN: Web -> password numpad");
-      showWebPinPad();
-    }, LV_EVENT_CLICKED, NULL);
+    if (has_pw) {
+      // One-tap emergency disable on the device in case a real WebUI password
+      // (with letters/symbols) was forgotten.
+      addRowSwitch(btn, help, true, [](lv_event_t *e) {
+        logSD("BTN: Web -> disable password");
+        webSetPassword("");
+        rebuild();
+      });
+    } else {
+      lv_obj_add_event_cb(btn, [](lv_event_t *e) {
+        logSD("BTN: Web -> password numpad");
+        showWebPinPad();
+      }, LV_EVENT_CLICKED, NULL);
+    }
   }
 }
 

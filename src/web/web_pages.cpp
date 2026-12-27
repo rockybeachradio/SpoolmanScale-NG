@@ -8,6 +8,7 @@
 // keyed by index, so nothing needs to be kept in step by hand - which is what
 // went wrong with the two tab tables this replaces.
 extern const WebPage PAGE_STATUS;
+extern const WebPage PAGE_SCALE_LIVE;
 extern const WebPage PAGE_FIRMWARE;
 extern const WebPage PAGE_LOGS;
 extern const WebPage PAGE_DRYING;
@@ -23,6 +24,7 @@ extern const WebPage PAGE_THEME;
 // to a printer, and the device itself, set up once and serviced now and then.
 const WebPage* const WEB_PAGES[] = {
   &PAGE_STATUS,
+  &PAGE_SCALE_LIVE,
   &PAGE_DRYING,
   &PAGE_TAGS,
   &PAGE_SPOOLS,

@@ -10,7 +10,7 @@ Upstream mirror branch: `upstream` – tracks `Niko11111/SpoolmanScale` (`main`)
 # Simplified UI
 
 > [!NOTE]
-> **SpoolmanScale NG** ([rockybeachradio/SpoolmanScale-NG](https://github.com/rockybeachradio/SpoolmanScale-NG), branch `main`) builds on SpoolmanScale **v0.9.3** and adds a decluttered main display. Versions follow the upstream base version plus a suffix, e.g. `v0.9.3-slim.15`.
+> **SpoolmanScale NG** ([rockybeachradio/SpoolmanScale-NG](https://github.com/rockybeachradio/SpoolmanScale-NG), branch `main`) builds on SpoolmanScale **v0.9.3** and adds a decluttered main display. Versions follow the upstream base version plus a suffix, e.g. `v0.9.3-slim.16` (transitioning to `v0.9.3-ng.17+`).
 
 The **Slim layout** shows just two large cards on the 480×320 display: on the left *which spool* is on the scale, on the right *how much is left on it*. Everything else (details, location, drying, AMS …) is one tap on the left card or the gear icon away. A small **HH:MM clock** sits in the top centre of the header (hidden until the time is synced; switch it off under *Settings › System › Layout › Show clock*).
 
@@ -68,6 +68,25 @@ The **Slim layout** shows just two large cards on the 480×320 display: on the l
 - **Afterwards:** **Settings › System › Firmware Update** opens the GitHub update screen, which looks for the latest Slim version by itself.
 
 [![Latest Slim release](https://img.shields.io/github/v/release/rockybeachradio/SpoolmanScale-NG?style=for-the-badge&color=28d49a&label=Slim%20release)](https://github.com/rockybeachradio/SpoolmanScale-NG/releases/latest)
+
+## Web Interface
+
+The built-in WebUI is enabled out of the box after installation (Settings, Maintenance, and Status are immediately available) and can be protected with a **real password** (4–64 printable characters: letters, digits, symbols). If you ever forget the WebUI password, you can always disable it directly on the scale's touchscreen under *Settings › System › Web Interface*.
+
+| | |
+|---|---|
+| <img src="docs/webui/01-scale-tab.png" width="420"><br>**Scale Tab (Headless / Remote Display)** – replicates the two-card NG main screen right in the browser: filament-colored spool card with **More Info** (Unlink & Archive with optional NFC tag release) and **Assign / New Spool**, plus live **Net Weight** polling, progress bar, green **Save Weight** button, **Tare**, and **Set Full Spool**. Ideal for headless setups or remote operation. | <img src="docs/webui/02-status-diagnostics.png" width="420"><br>**Status › Live Diagnostics Card** – dedicated live Diagnostics tile mirroring all six device health checks (**Scale**, **NFC Reader**, **Wi-Fi**, **Backend**, **Memory**, **System**) with colour-coded status dots and automatic 2-second refresh. |
+| <img src="docs/webui/03-settings-system.png" width="420"><br>**Settings › Display, Energy, Password & Backup** – full browser control for **Display Brightness**, **Sound**, **UI Colour Gain**, **Energy Timeouts** (Dim, Screen Off, Deep Sleep with rightmost = Off), **Language**, **Web Password** management, and **JSON Settings Backup / Restore** with a dedicated *Download JSON* button on its own row. | <img src="docs/webui/04-layout-theme.png" width="420"><br>**Settings › Layout & Theme** – live **NG ↔ Detail** display layout switcher and **Show clock (HH:MM)** toggle right above the colour theme picker, with a clear note that colour themes apply to the WebUI and the display in *Detail* mode. |
+| <img src="docs/webui/05-firmware-chunked-ota.png" width="420"><br>**Firmware › 256 KB Chunked OTA Upload** – browser firmware uploads are sliced into 256 KB chunks with a live progress bar and byte counter so updates succeed reliably even behind reverse proxies like **Nginx Proxy Manager** (no 1 MB body-limit or 60 s timeout failures). | |
+
+## What's new in `v0.9.3-slim.16`
+
+- **Seamless `-ng.` OTA transition:** `version_compare` now ranks `-ng.N` above `-slim.N`, so scales running `v0.9.3-slim.16` will automatically discover and OTA-update to `v0.9.3-ng.17` and future NG releases.
+- **256 KB Chunked WebUI OTA Upload:** Reverse-proxy-safe chunked upload (`/api/ota/start`, `/api/ota/chunk`, `/api/ota/finish`, `/api/ota/abort`) with live progress bar and LVGL overlay.
+- **Headless Scale Tab (`/scale`):** Full remote-display two-card UI with live weight, Save, Tare, Set Full Spool, More Info, Unlink, Archive (with NFC tag release), and Assign / Create Spool.
+- **Real WebUI Password & Full Out-of-the-Box WebUI:** 4–64 character passwords configurable directly in WebUI Settings, one-tap emergency disable on the scale display, and all WebUI gates enabled by default on fresh installs.
+- **WebUI Settings & Status Overhaul:** Added Display Brightness, Sound, Energy Timeouts, Language, Layout & Theme (live NG/Detail + clock), dedicated live Diagnostics card on Status, and fixed Backup *Download JSON* button + layout.
+- **Display Layout Label:** Renamed **Slim** to **NG** under *Settings › System › Layout*.
 
 # Syncing & Merging Upstream Releases
 

@@ -34,6 +34,13 @@ constexpr int BETA_COUNTER_MAX = 998;
 constexpr uint64_t SLIM_BASE = 1000;
 constexpr int SLIM_COUNTER_MAX = 998;
 
+// NG builds ("-ng.N", e.g. v0.9.3-ng.17) succeed "-slim.N" on the same base
+// version and rank below the next upstream patch:
+//
+//   v0.9.3-beta.1 < v0.9.3 < v0.9.3-slim.16 < v0.9.3-ng.17 < v0.9.4 < v0.9.4-ng.1
+constexpr uint64_t NG_BASE = 2000;
+constexpr int NG_COUNTER_MAX = 998;
+
 constexpr uint64_t WEIGHT_MAJOR = 1000000000000ULL;
 constexpr uint64_t WEIGHT_MINOR = 1000000000ULL;
 constexpr uint64_t WEIGHT_PATCH = 1000000ULL;
@@ -72,6 +79,20 @@ uint64_t parseVersion(const char* v) {
       int n = 0;
       if (sscanf(sl + 1, "%d", &n) == 1 && n > 0 && n <= SLIM_COUNTER_MAX) {
         beta = SLIM_BASE + (uint64_t)n;
+      }
+    }
+  }
+
+  // "-ng[.N]" ranks above "-slim[.N]" on the same base version so devices on
+  // v0.9.3-slim.16 automatically OTA-upgrade to v0.9.3-ng.17+.
+  const char* ng = strstr(v, "-ng");
+  if (ng) {
+    beta = NG_BASE;
+    ng += 3;  // strlen("-ng")
+    if (*ng == '.') {
+      int n = 0;
+      if (sscanf(ng + 1, "%d", &n) == 1 && n > 0 && n <= NG_COUNTER_MAX) {
+        beta = NG_BASE + (uint64_t)n;
       }
     }
   }

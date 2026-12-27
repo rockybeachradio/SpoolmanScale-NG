@@ -2903,8 +2903,8 @@ const char* const STRINGS[][3] = {
     "Le tag ne correspond pas à la bobine #%d.\nTag : %s\nBobine : %s\nLier quand même ?" },  // STR_W_TL_MISMATCH
   { "Anzeige: Spule #%d", "Showing spool #%d", "Vue : bobine #%d" },  // STR_TAG_VIEW_SPOOL
   // Web: theme
-  { "Theme", "Theme", "Thème" },  // STR_W_NAV_THEME
-  { "Theme", "Theme", "Thème" },  // STR_W_C_THEME
+  { "Layout & Design", "Layout & Theme", "Mise en page & Thème" },  // STR_W_NAV_THEME
+  { "Layout & Design", "Layout & Theme", "Mise en page & Thème" },  // STR_W_C_THEME
   { "Gilt für die Waage und diese Weboberfläche. Die Waage startet dafür neu, alle Einstellungen bleiben erhalten.",
     "Applies to the scale and to this web interface. The scale restarts for it; every setting is kept.",
     "S'applique à la balance et à cette interface web. La balance redémarre pour cela, tous les réglages sont conservés." },  // STR_W_THEME_HINT
@@ -4846,10 +4846,10 @@ const char* const STRINGS[][3] = {
     "WiFi | Nom de l'appareil" },  // STR_W_SEC_CONN_SUB
   { "Tags | Waage | Listen", "Tags | Scale | Lists",
     "Tags | Balance | Listes" },  // STR_W_SEC_SCALE_SUB
-  { "Aufwachen | Anzeige", "Waking | Display",
-    "Réveil | Affichage" },  // STR_W_SEC_DISPLAY_SUB
-  { "Zeitzone | NFC-Reset", "Time zone | NFC reset",
-    "Fuseau horaire | Réinit. NFC" },  // STR_W_SEC_SYSTEM_SUB
+  { "Helligkeit | Sound | Energie | Aufwachen", "Brightness | Sound | Energy | Waking",
+    "Luminosité | Son | Énergie | Réveil" },  // STR_W_SEC_DISPLAY_SUB
+  { "Sprache | Zeitzone | Passwort | NFC-Reset | Backup", "Language | Time zone | Password | NFC reset | Backup",
+    "Langue | Fuseau | Mot de passe | Réinit. NFC | Sauvegarde" },  // STR_W_SEC_SYSTEM_SUB
   { "Aufwachen",                         "Waking",                           "Réveil" },  // STR_W_C_WAKE
   { "Prüft, ob der Reset-Draht des PN532 an Pin 7 (RSTPDN) sitzt. Der Leser ist dabei einen Moment aus, die Waage zeigt das Ergebnis ebenfalls.",
     "Checks whether the PN532's reset wire sits on pin 7 (RSTPDN). The reader is off for a moment, and the scale shows the result as well.",
@@ -4933,8 +4933,8 @@ const char* const STRINGS[][3] = {
   { "Einrichtung der Waage, Schritt %d von %d: Trag unten die Zugangsdaten ein und tippe danach an der Waage auf Weiter.",
     "Setting up the scale, step %d of %d: enter the credentials below, then tap Next on the scale.",
     "Configuration de la balance, étape %d sur %d : saisissez les identifiants ci-dessous, puis touchez Suivant sur la balance." },  // STR_W_SETUP_BANNER
-  { "Farben der Waage und dieser Weboberfläche", "Colours of the scale and this web interface",
-    "Couleurs de la balance et de cette interface web" },  // STR_W_SEC_THEME_SUB
+  { "NG / Detail, Uhrzeit & Farben (WebUI + Detail-Modus)", "NG / Detail, clock & colours (WebUI + Detail mode)",
+    "NG / Détail, horloge et couleurs (WebUI + mode Détail)" },  // STR_W_SEC_THEME_SUB
   { "Die Waage startet neu in den Farben von %s.",
     "The scale restarts in the colours of %s.",
     "La balance redémarre aux couleurs de %s." },  // STR_SETUP_DONE_COLOURS

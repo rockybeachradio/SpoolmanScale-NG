@@ -25,8 +25,8 @@
 static void sendTinyPage(WebServer &srv, int code, const char *title, const String &body);
 
 static bool master_on      = true;
-static bool config_on      = false;
-static bool maintenance_on = false;
+static bool config_on      = true;
+static bool maintenance_on = true;
 static char s_pass[WEB_PASS_MAX + 1] = "";
 
 bool webMasterEnabled()      { return master_on; }
@@ -34,27 +34,34 @@ bool webConfigEnabled()      { return config_on; }
 bool webMaintenanceEnabled() { return maintenance_on; }
 bool webHasPassword()        { return s_pass[0] != '\0'; }
 
-// Keeps the digits, drops the rest, and treats anything shorter than the
-// minimum as no password: a two digit lock would only look like one.
+bool webVerifyPassword(const char *candidate) {
+  if (!s_pass[0]) return true;
+  if (!candidate) return false;
+  return strcmp(candidate, s_pass) == 0;
+}
+
+// Accepts printable ASCII characters (letters, digits, symbols, spaces) up to
+// WEB_PASS_MAX; anything shorter than WEB_PASS_MIN clears the password.
 static void passFromString(const char *in) {
   size_t n = 0;
   for (const char *p = in ? in : ""; *p && n < WEB_PASS_MAX; p++) {
-    if (*p >= '0' && *p <= '9') s_pass[n++] = *p;
+    const unsigned char c = (unsigned char)*p;
+    if (c >= 0x20 && c <= 0x7E) s_pass[n++] = (char)c;
   }
   s_pass[n] = '\0';
   if (n < WEB_PASS_MIN) s_pass[0] = '\0';
 }
 
-void webSetPassword(const char *digits) {
-  passFromString(digits);
+void webSetPassword(const char *pass) {
+  passFromString(pass);
   prefsPutString("web_pass", s_pass);
   logSDf("Web: password %s", s_pass[0] ? "set" : "removed");
 }
 
 void webAccessLoad() {
   master_on      = prefsGetBool("web_master", true);
-  config_on      = prefsGetBool("web_config", false);
-  maintenance_on = prefsGetBool("web_maint",  false);
+  config_on      = prefsGetBool("web_config", true);
+  maintenance_on = prefsGetBool("web_maint",  true);
   passFromString(prefsGetString("web_pass", "").c_str());
 }
 
@@ -178,8 +185,11 @@ static bool hostIsOurs(const String &host_in) {
 // "http://<one of our names>[:port]". Anything else - https, "null" from a
 // sandboxed frame, another host - is a page that is not ours.
 static bool originIsOurs(const String &origin) {
-  if (!origin.startsWith("http://")) return false;
-  String h = origin.substring(7);
+  int off = 0;
+  if (origin.startsWith("http://"))       off = 7;
+  else if (origin.startsWith("https://")) off = 8;
+  else return false;
+  String h = origin.substring(off);
   const int slash = h.indexOf('/');
   if (slash >= 0) h = h.substring(0, slash);
   return h.length() > 0 && hostIsOurs(h);
@@ -194,7 +204,7 @@ static bool passwordOk(WebServer &srv) {
   if (!a.startsWith("Basic ")) return false;
   a = a.substring(6);
   a.trim();
-  unsigned char out[64];
+  unsigned char out[192];
   size_t olen = 0;
   if (mbedtls_base64_decode(out, sizeof(out) - 1, &olen,
                             (const unsigned char *)a.c_str(), a.length()) != 0) {

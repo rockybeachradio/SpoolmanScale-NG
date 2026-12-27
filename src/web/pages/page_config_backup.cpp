@@ -254,22 +254,31 @@ void configBackupCard(String &h) {
     h += F("Exports all NVS settings (including WiFi &amp; backend credentials) as a JSON file. "
            "100% compatible with the upstream firmware.");
   }
-  h += F("</p><div class='inrow' style='flex-wrap:wrap;gap:8px'>"
-         "<a class='btn' href='/api/backup' download='spoolmanscale-backup.json'>");
+  h += F("</p><div class='field'><label>");
+  if (g_lang == LANG_DE)      h += F("Backup");
+  else if (g_lang == LANG_FR) h += F("Sauvegarde");
+  else                        h += F("Backup");
+  h += F("</label><div class='inrow'>"
+         "<button type='button' id='bk-dl' data-ic='dl'>");
   if (g_lang == LANG_DE)      h += F("JSON herunterladen");
   else if (g_lang == LANG_FR) h += F("Télécharger JSON");
   else                        h += F("Download JSON");
-  h += F("</a>"
-         "<input type='file' id='bk-file' accept='application/json,.json' style='flex:1;min-width:180px'>"
-         "<button class='btn' type='button' id='bk-rst'>");
+  h += F("</button></div></div><div class='field'><label>");
   if (g_lang == LANG_DE)      h += F("Wiederherstellen");
-  else if (g_lang == LANG_FR) h += F("Restaurer");
+  else if (g_lang == LANG_FR) h += F("Restauration");
+  else                        h += F("Restore");
+  h += F("</label><div class='inrow' style='flex-wrap:wrap;gap:8px'>"
+         "<input type='file' id='bk-file' accept='application/json,.json' style='flex:1;min-width:180px'>"
+         "<button class='quiet' type='button' id='bk-rst' data-ic='up'>");
+  if (g_lang == LANG_DE)      h += F("JSON wiederherstellen");
+  else if (g_lang == LANG_FR) h += F("Restaurer JSON");
   else                        h += F("Restore JSON");
-  h += F("</button></div><span class='msg' id='bk-s'></span></div>");
+  h += F("</button></div></div><span class='msg' id='bk-s'></span></div>");
 }
 
 void configBackupScript(String &h) {
   h += F("<script>"
+         "const bkDl=$('bk-dl');if(bkDl)bkDl.addEventListener('click',()=>{window.location.href='/api/backup';});"
          "const bkBtn=$('bk-rst'),bkFile=$('bk-file');"
          "if(bkBtn&&bkFile){bkBtn.addEventListener('click',()=>{"
          "const f=bkFile.files&&bkFile.files[0];"
