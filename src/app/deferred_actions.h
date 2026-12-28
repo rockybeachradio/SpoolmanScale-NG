@@ -229,3 +229,7 @@ extern bool print_own_layout_pending;
 // A weight did not arrive; holds its WeightWriteProblem until the loop can tell
 // the user. Set where the answer comes in, which is no place to build a popup.
 extern uint8_t weight_write_problem_pending;
+
+// Deferred full NVS factory reset requested from the WebUI (after HTTP 200 flushes).
+extern bool factory_reset_pending;
+extern unsigned long factory_reset_at_ms;

@@ -16,7 +16,12 @@
 
 #include "app/app_state.h"
 #include "app/deferred_actions.h"
+#include <ArduinoJson.h>
+#include "app/spool_hold.h"
+#include "app_config.h"
+#include "hardware/scale.h"
 #include "hardware/scale_state.h"
+#include "services/cal_factor_rules.h"
 #include "hardware/sd_logger.h"
 #include "services/backend.h"
 #include "services/prefs_store.h"
@@ -202,6 +207,126 @@ static void bagRow(String& h, const SettingDesc& s, const char* sub) {
 }
 
 // Calibrating needs a weight on the pad; its reset asks at the scale.
+static void holdRow(String& h) {
+  const uint16_t cur = spoolHoldSeconds();
+  h += F("<div class='orow w' data-row='spool_hold'><div class='ol'><span class='on'>");
+  h += htmlEsc(T(STR_SLIM_HOLD_TITLE));
+  h += F("</span><span class='os'>");
+  h += htmlEsc(T(STR_SLIM_HOLD_NOTE));
+  h += F("</span></div><div class='ov' style='min-width:210px'><div class='range' style='flex:1'>"
+         "<input id='sh-r' type='range' min='");
+  h += String(SPOOL_HOLD_MIN_S);
+  h += F("' max='");
+  h += String(SPOOL_HOLD_MAX_S);
+  h += F("' step='1' value='");
+  h += String(cur);
+  h += F("'><output id='sh-o' style='min-width:56px'>");
+  if (cur == 0) h += htmlEsc(T(STR_SLIM_SECONDS_INSTANT));
+  else          { h += String(cur); h += F(" s"); }
+  h += F("</output></div></div></div>");
+}
+
+static void tareActionRow(String& h) {
+  h += F("<div class='orow' data-row='cal_tare'");
+  if (!g_scale_fitted) h += F(" hidden");
+  h += F("><div class='ol'><span class='on'>");
+  if (g_lang == LANG_DE)      h += F("Tara (0 g)");
+  else if (g_lang == LANG_FR) h += F("Tare (0 g)");
+  else                        h += F("Tare (0 g)");
+  h += F("</span><span class='os'>");
+  if (g_lang == LANG_DE)      h += F("Aktuelle Waage ohne Spule auf 0 g setzen");
+  else if (g_lang == LANG_FR) h += F("Remettre la balance vide à 0 g");
+  else                        h += F("Zero the empty scale to 0 g");
+  h += F("</span></div><div class='ov'><button class='quiet' id='sc-tare-b' type='button'>");
+  if (g_lang == LANG_DE)      h += F("Tarieren");
+  else if (g_lang == LANG_FR) h += F("Tarer");
+  else                        h += F("Tare");
+  h += F("</button></div></div>");
+}
+
+static void calibrateRow(String& h, const SettingDesc& s, const char* sub) {
+  h += F("<details class='orow-fold' id='cal-fold'");
+  rowMark(h, s);
+  h += '>';
+  rowStart(h, "summary", nullptr, s, sub);
+  rowEnd(h, "summary");
+  h += F("<div class='cal-box'>"
+         "<div class='cal-live'>"
+         "<div><span class='cal-val'><b id='cal-wt'>---</b><small>g</small></span>"
+         "<span class='cal-raw' id='cal-raw'>raw: ---</span></div>"
+         "<span class='cal-stab' id='cal-stab' style='display:none'><i></i><span>");
+  if (g_lang == LANG_DE)      h += F("Stabil");
+  else                        h += F("Stable");
+  h += F("</span></span></div>"
+         "<div class='cal-steps'>"
+         "<span class='cal-chip now' id='cal-c1'>1. ");
+  h += htmlEsc(T(STR_CAL_STEP_EMPTY));
+  h += F("</span><span class='cal-chip' id='cal-c2'>2. ");
+  h += htmlEsc(T(STR_CAL_STEP_PLACE));
+  h += F("</span><span class='cal-chip' id='cal-c3'>3. ");
+  h += htmlEsc(T(STR_CAL_STEP_CHECK));
+  h += F("</span></div>");
+
+  // Step 1: Empty & Zero
+  h += F("<div class='cal-step' id='cal-s1'><p class='hint' style='margin:0 0 10px'>");
+  h += htmlEsc(T(STR_CAL_EMPTY_PAN));
+  h += F("</p><div class='cal-actions'>"
+         "<button id='cal-zero' type='button' disabled>");
+  h += htmlEsc(T(STR_CAL_ZERO_BTN));
+  h += F("</button><span class='cal-hint' id='cal-h1'>");
+  if (g_lang == LANG_DE)      h += F("Warten bis Stabil");
+  else if (g_lang == LANG_FR) h += F("Attendre Stable");
+  else                        h += F("Wait until Stable");
+  h += F("</span></div></div>");
+
+  // Step 2: Reference weight & Calculate
+  h += F("<div class='cal-step' id='cal-s2' hidden><p class='hint' style='margin:0 0 8px'>");
+  h += htmlEsc(T(STR_CAL_PLACE_KNOWN));
+  h += F(" (");
+  h += htmlEsc(T(STR_CAL_ABOUT_1KG));
+  h += F(")</p><div class='cal-actions'>"
+         "<input id='cal-known' type='number' min='");
+  h += String((int)CAL_KNOWN_MIN_G);
+  h += F("' max='");
+  h += String((int)CAL_KNOWN_MAX_G);
+  h += F("' step='0.1' placeholder='1000' style='width:110px'>"
+         "<span class='hint'>g</span>"
+         "<button id='cal-calc' type='button' disabled>");
+  if (g_lang == LANG_DE)      h += F("Kalibrierung speichern");
+  else if (g_lang == LANG_FR) h += F("Enregistrer l'étalonnage");
+  else                        h += F("Save calibration");
+  h += F("</button><button class='quiet' id='cal-back' type='button'>");
+  if (g_lang == LANG_DE)      h += F("Zurück");
+  else if (g_lang == LANG_FR) h += F("Retour");
+  else                        h += F("Back");
+  h += F("</button><span class='cal-hint' id='cal-h2'>");
+  if (g_lang == LANG_DE)      h += F("Warten bis Stabil");
+  else if (g_lang == LANG_FR) h += F("Attendre Stable");
+  else                        h += F("Wait until Stable");
+  h += F("</span></div></div>");
+
+  // Step 3: Verify
+  h += F("<div class='cal-step' id='cal-s3' hidden>"
+         "<p class='hint' id='cal-vinfo' style='margin:0 0 10px'></p>"
+         "<div class='cal-actions'>"
+         "<button id='cal-done' type='button'>");
+  h += htmlEsc(T(STR_CAL_LOOKS_RIGHT));
+  h += F("</button><button class='quiet' id='cal-again' type='button'>");
+  h += htmlEsc(T(STR_CAL_AGAIN));
+  h += F("</button></div></div>"
+         "<span class='msg' id='cal-msg'></span></div></details>");
+}
+
+static void calResetRow(String& h, const SettingDesc& s, const char* sub) {
+  rowStart(h, "div", nullptr, s, sub);
+  h += F("<button class='danger' id='cal-rst-b' type='button'>");
+  if (g_lang == LANG_DE)      h += F("Zurücksetzen");
+  else if (g_lang == LANG_FR) h += F("Réinitialiser");
+  else                        h += F("Reset");
+  h += F("</button>");
+  rowEnd(h, "div");
+}
+
 static void deviceRow(String& h, const SettingDesc& s, const char* sub) {
   rowStart(h, "div", nullptr, s, sub);
   h += F("<span class='od'>");
@@ -229,6 +354,8 @@ static void scaleRow(String& h, const SettingDesc& s) {
     case OPEN_TAG_READ:     foldRow(h, s, sub); return;
     case OPEN_LAST_USED:    lastUsedRow(h, s, sub); return;
     case OPEN_BAG:          bagRow(h, s, sub); return;
+    case OPEN_CALIBRATE:    calibrateRow(h, s, sub); return;
+    case OPEN_CAL_RESET:    calResetRow(h, s, sub); return;
     default: break;
   }
   if (s.kind == SET_BOOL) boolRow(h, s, sub);
@@ -242,9 +369,31 @@ static bool inCard(const SettingDesc& s) {
 }
 
 void configScaleCard(String& h) {
+  h += F("<style>"
+         ".cal-box{padding:12px 14px 14px;background:var(--surface-2);border:1px solid var(--line-soft);"
+         "border-radius:10px;margin:6px 0 12px}"
+         ".cal-live{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"
+         "padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;margin-bottom:10px}"
+         ".cal-val{font-size:26px;font-weight:700;color:var(--ink);font-family:var(--mono)}"
+         ".cal-val small{font-size:14px;font-weight:500;color:var(--ink-soft);margin-left:4px}"
+         ".cal-raw{display:block;font-size:12px;color:var(--ink-soft);font-family:var(--mono);margin-top:2px}"
+         ".cal-stab{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;"
+         "font-size:12px;font-weight:600;color:var(--good);background:var(--ok-bg);border:1px solid var(--accent-line)}"
+         ".cal-stab i{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--good)}"
+         ".cal-steps{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}"
+         ".cal-chip{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);"
+         "color:var(--ink-soft);background:var(--surface)}"
+         ".cal-chip.now{color:var(--ink);border-color:var(--accent);background:var(--accent-dim);font-weight:600}"
+         ".cal-chip.done{color:var(--good);border-color:var(--accent-line);background:var(--ok-bg)}"
+         ".cal-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}"
+         ".cal-hint{font-size:12px;color:var(--ink-soft)}"
+         "</style>");
   h += F("<div class='card wide'>");
   for (size_t i = 0; i < SETTINGS_COUNT; i++) {
-    if (inCard(SETTINGS[i])) scaleRow(h, SETTINGS[i]);
+    if (!inCard(SETTINGS[i])) continue;
+    if (strcmp(SETTINGS[i].id, "cal_factor") == 0) tareActionRow(h);
+    scaleRow(h, SETTINGS[i]);
+    if (strcmp(SETTINGS[i].id, "auto_loc_popup") == 0) holdRow(h);
   }
   h += F("<span class='msg' id='sc-s'></span></div>");
 }
@@ -262,6 +411,19 @@ void configScaleScript(String& h) {
          "const os=document.querySelector('[data-row='+r.id+'] .os');"
          "if(os){os.textContent=r.sub;os.hidden=!r.sub;}});});};"
          "(function(){"
+         "const CL={inst:");
+  h += jsStr(T(STR_SLIM_SECONDS_INSTANT));
+  h += F(",rstAsk:");
+  h += jsStr(T(STR_CAL_RESET_CONFIRM));
+  h += F(",wait:");
+  h += jsStr(g_lang == LANG_DE ? "Warten bis Stabil" : (g_lang == LANG_FR ? "Attendre Stable" : "Wait until Stable"));
+  h += F(",tared:");
+  h += jsStr(g_lang == LANG_DE ? "Waage auf 0 g tariert" : (g_lang == LANG_FR ? "Balance tarée à 0 g" : "Scale tared to 0 g"));
+  h += F(",ver:");
+  h += jsStr(g_lang == LANG_DE ? "Referenzgewicht: %s g · Neuer Faktor: %s — prüfe das Live-Gewicht oben."
+           : (g_lang == LANG_FR ? "Poids de référence : %s g · Nouveau facteur : %s — vérifiez le poids ci-dessus."
+                                : "Reference weight: %s g · New factor: %s — verify the live weight above."));
+  h += F("};"
          "document.querySelectorAll('[data-set]').forEach(c=>{c.addEventListener('change',()=>{"
          "const want=c.checked;"
          "post('/api/settings',c.dataset.set+'='+(want?1:0)).then(r=>{if(!r.ok)c.checked=!want;else scRows();"
@@ -271,11 +433,69 @@ void configScaleScript(String& h) {
          "const lu=$('lu');if(lu){let was=lu.value;lu.addEventListener('change',()=>{"
          "const want=lu.value;post('/api/lumode',want).then(r=>{if(r.ok){was=want;scRows();}else lu.value=was;"
          "flash('sc-s',r.ok?WS.ok:WS.err,!r.ok,4000);});});}"
-         // The scale answers with the grams it kept, which is what the field
-         // shows afterwards; a refusal says why.
          "const bb=$('bg-b');if(bb)bb.addEventListener('click',()=>{"
          "post('/api/bag',$('bg').value).then(r=>{if(r.ok&&r.json)$('bg').value=r.json.g;if(r.ok)scRows();"
          "flash('sc-s',r.ok?WS.ok:(r.text||WS.err),!r.ok,4000);});});"
+         // Spool hold time slider (0..60 s)
+         "const shr=$('sh-r'),sho=$('sh-o');if(shr&&sho){"
+         "shr.addEventListener('input',()=>{const v=+shr.value;sho.textContent=v<=0?CL.inst:(v+' s');});"
+         "shr.addEventListener('change',()=>{post('/api/spoolhold',shr.value).then(r=>{"
+         "flash('sc-s',r.ok?WS.ok:WS.err,!r.ok,3500);});});}"
+         // Dedicated Tare button
+         "const tb=$('sc-tare-b');if(tb)tb.addEventListener('click',()=>{"
+         "tb.disabled=true;post('/api/scale/tare','').then(r=>{tb.disabled=false;"
+         "flash('sc-s',r.ok?CL.tared:(r.json&&r.json.error?r.json.error:WS.err),!r.ok,4000);});});"
+         // Reset calibration & tare (with explicit confirmation)
+         "const rb=$('cal-rst-b');if(rb)rb.addEventListener('click',()=>{"
+         "if(!confirm(CL.rstAsk))return;"
+         "rb.disabled=true;post('/api/scale/cal/reset','').then(r=>{rb.disabled=false;"
+         "if(r.ok)scRows();flash('sc-s',r.ok?WS.ok:(r.text||WS.err),!r.ok,4000);});});"
+         // Guided 3-step Calibration
+         "const fold=$('cal-fold');if(fold){"
+         "let step=1,timer=null,lastStab=false,busy=false;"
+         "function setStep(n){step=n;"
+         "[1,2,3].forEach(i=>{const s=$('cal-s'+i),c=$('cal-c'+i);"
+         "if(s)s.hidden=(i!==n);"
+         "if(c){c.className='cal-chip'+(i<n?' done':(i===n?' now':''));}});"
+         "syncBtns();}"
+         "function validKnown(){const k=parseFloat(($('cal-known')||{}).value||'');"
+         "return isFinite(k)&&k>=10&&k<=20000;}"
+         "function syncBtns(){"
+         "const zb=$('cal-zero'),cb=$('cal-calc'),h1=$('cal-h1'),h2=$('cal-h2');"
+         "if(zb)zb.disabled=busy||!lastStab;"
+         "if(h1)h1.hidden=lastStab;"
+         "if(cb)cb.disabled=busy||!lastStab||!validKnown();"
+         "if(h2)h2.hidden=lastStab;}"
+         "function pollCal(){if(!fold.open)return;"
+         "getJson('/api/scale/cal/status').then(d=>{if(!d)return;"
+         "const ok=!!d.scaleReady;"
+         "const w=$('cal-wt'),r=$('cal-raw'),st=$('cal-stab');"
+         "if(w)w.textContent=ok?Number(d.grossG).toFixed(1):'---';"
+         "if(r)r.textContent='raw: '+(ok?d.raw:'---');"
+         "lastStab=ok&&!!d.stable;"
+         "if(st)st.style.display=lastStab?'inline-flex':'none';"
+         "syncBtns();});}"
+         "fold.addEventListener('toggle',()=>{"
+         "if(fold.open){setStep(1);pollCal();if(!timer)timer=setInterval(pollCal,700);}"
+         "else{if(timer){clearInterval(timer);timer=null;}}});"
+         "const kn=$('cal-known');if(kn)kn.addEventListener('input',syncBtns);"
+         "const zb=$('cal-zero');if(zb)zb.addEventListener('click',()=>{"
+         "if(!lastStab||busy)return;busy=true;syncBtns();"
+         "post('/api/scale/cal/tare','').then(r=>{busy=false;"
+         "if(r.ok){lastStab=false;flash('cal-msg',CL.tared,false,3000);setStep(2);pollCal();}"
+         "else{flash('cal-msg',(r.json&&r.json.error)||r.text||WS.err,true,4000);syncBtns();}});});"
+         "const cb=$('cal-calc');if(cb)cb.addEventListener('click',()=>{"
+         "if(!lastStab||busy||!validKnown())return;busy=true;syncBtns();"
+         "const kg=parseFloat($('cal-known').value);"
+         "post('/api/scale/cal/calc',JSON.stringify({knownG:kg})).then(r=>{busy=false;"
+         "if(r.ok&&r.json){lastStab=false;scRows();"
+         "const vi=$('cal-vinfo');if(vi)vi.textContent=CL.ver.replace('%s',kg).replace('%s',Number(r.json.calFactor).toFixed(2));"
+         "flash('cal-msg',WS.ok,false,3500);setStep(3);pollCal();}"
+         "else{flash('cal-msg',(r.json&&r.json.error)||r.text||WS.err,true,4500);syncBtns();}});});"
+         "const bk=$('cal-back');if(bk)bk.addEventListener('click',()=>setStep(1));"
+         "const ag=$('cal-again');if(ag)ag.addEventListener('click',()=>setStep(1));"
+         "const dn=$('cal-done');if(dn)dn.addEventListener('click',()=>{fold.open=false;});"
+         "}"
          "})();</script>");
 }
 
@@ -335,6 +555,10 @@ static String scaleRowsJson() {
     j += F(",\"sub\":\""); j += jsonEsc(rowSub(s, buf, sizeof(buf)));
     j += F("\"}");
   }
+  if (j.length() > 1) j += ',';
+  j += F("{\"id\":\"cal_tare\",\"on\":");
+  j += g_scale_fitted ? '1' : '0';
+  j += F(",\"sub\":\"\"}");
   j += ']';
   return j;
 }
@@ -353,5 +577,109 @@ void configScaleRoutes(WebServer& srv) {
   srv.on("/api/lumode", HTTP_POST, [&srv]() {
     if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
     postLastUsed(srv);
+  });
+  srv.on("/api/spoolhold", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    int v = srv.arg("plain").toInt();
+    if (v < SPOOL_HOLD_MIN_S) v = SPOOL_HOLD_MIN_S;
+    if (v > SPOOL_HOLD_MAX_S) v = SPOOL_HOLD_MAX_S;
+    setSpoolHoldSeconds((uint16_t)v);
+    web_settings_refresh_pending = true;
+    logSDf("Web: spool hold time -> %d s", v);
+    srv.send(200, "application/json", String("{\"ok\":true,\"s\":") + v + "}");
+  });
+
+  srv.on("/api/scale/cal/status", HTTP_GET, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    scaleWebCalTouch();
+    JsonDocument doc;
+    doc["ok"]         = true;
+    doc["scaleReady"] = g_scale_fitted && scale_ready && scaleHardwarePresent();
+    doc["stable"]     = scaleIsStable();
+    doc["grossG"]     = roundf(scale_weight_g * 10.0f) / 10.0f;
+    doc["raw"]        = (long)scaleLastRaw();
+    doc["spreadG"]    = roundf(scaleSpreadG() * 100.0f) / 100.0f;
+    doc["calFactor"]  = cal_factor;
+    doc["zeroOffset"] = (long)zero_offset;
+    doc["calibrated"] = (cal_factor != CAL_FACTOR_DEFAULT);
+    String resp;
+    serializeJson(doc, resp);
+    srv.send(200, "application/json", resp);
+  });
+
+  srv.on("/api/scale/cal/tare", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    scaleWebCalTouch();
+    if (!g_scale_fitted || !scale_ready || !scaleHardwarePresent()) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"Scale not ready\"}");
+      return;
+    }
+    if (!scaleIsStable()) {
+      const char* msg = (g_lang == LANG_DE) ? "Warten bis Stabil"
+                      : (g_lang == LANG_FR) ? "Attendre Stable"
+                                            : "Wait until Stable";
+      srv.send(409, "application/json", String("{\"ok\":false,\"error\":\"") + msg + "\"}");
+      return;
+    }
+    const int32_t raw = scaleHardwareReadRaw();
+    saveTareOffset(raw, "web calibration");
+    scale_weight_g = 0.0f;
+    resetScaleFilter();
+    logSDf("Web: Calibration tare applied (raw=%d)", (int)raw);
+    srv.send(200, "application/json", String("{\"ok\":true,\"zeroOffset\":") + (long)raw + "}");
+  });
+
+  srv.on("/api/scale/cal/calc", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    scaleWebCalTouch();
+    if (!g_scale_fitted || !scale_ready || !scaleHardwarePresent()) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"Scale not ready\"}");
+      return;
+    }
+    if (!scaleIsStable()) {
+      const char* msg = (g_lang == LANG_DE) ? "Warten bis Stabil"
+                      : (g_lang == LANG_FR) ? "Attendre Stable"
+                                            : "Wait until Stable";
+      srv.send(409, "application/json", String("{\"ok\":false,\"error\":\"") + msg + "\"}");
+      return;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, srv.arg("plain")) != DeserializationError::Ok) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+      return;
+    }
+    const float known_g = doc["knownG"] | 0.0f;
+    if (!isfinite(known_g) || known_g < CAL_KNOWN_MIN_G || known_g > CAL_KNOWN_MAX_G) {
+      srv.send(400, "application/json", String("{\"ok\":false,\"error\":\"") + jsonEsc(T(STR_CAL_RANGE_ERR)) + "\"}");
+      return;
+    }
+    const int32_t raw = scaleHardwareReadRaw();
+    const float factor = (float)(raw - zero_offset) / known_g;
+    if (!isfinite(factor) || fabsf(factor) < CAL_FACTOR_MIN || fabsf(factor) > CAL_FACTOR_MAX) {
+      logSDf("Web calibration refused: raw=%d zero=%d known=%.1f factor=%.6f", (int)raw, (int)zero_offset, known_g, factor);
+      srv.send(422, "application/json", String("{\"ok\":false,\"error\":\"") + jsonEsc(T(STR_CAL_IMPLAUSIBLE)) + "\"}");
+      return;
+    }
+    saveCalFactor(calFactorFromMeasured(factor));
+    resetScaleFilter();
+    scale_weight_g = 0.0f;
+    scale_sub_rebuild_pending = true;
+    web_settings_refresh_pending = true;
+    logSDf("Web: Calibration saved (known=%.1fg raw=%d zero=%d factor=%.4f)", known_g, (int)raw, (int)zero_offset, cal_factor);
+    srv.send(200, "application/json",
+             String("{\"ok\":true,\"calFactor\":") + String(cal_factor, 4) +
+             ",\"knownG\":" + String(known_g, 1) + "}");
+  });
+
+  srv.on("/api/scale/cal/reset", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    saveTareOffset(0, "web calibration reset");
+    saveCalFactor(CAL_FACTOR_DEFAULT);
+    resetScaleFilter();
+    scale_weight_g = 0.0f;
+    scale_sub_rebuild_pending = true;
+    web_settings_refresh_pending = true;
+    logSD("Web: Calibration reset to defaults");
+    srv.send(200, "application/json", String("{\"ok\":true,\"calFactor\":") + String(cal_factor, 4) + "}");
   });
 }

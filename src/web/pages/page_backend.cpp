@@ -27,6 +27,8 @@
 #include "services/backend.h"
 #include "services/backend_profiles.h"
 #include "services/backend_api.h"
+#include "services/tag_field.h"
+#include "services/user_options.h"
 #include "services/filaman_api.h"
 #include "services/server_refusal.h"
 #include "services/settings_registry.h"
@@ -378,6 +380,9 @@ static String body() {
   h += F(",dev:");  h += jsStr(T(STR_W_ON_DEVICE));
   h += F(",none:"); h += jsStr(T(STR_W_NO_OPTIONS));
   h += F(",swap:"); h += jsStr(T(STR_W_BACKEND_ASK));
+  h += F(",ef:"); h += jsStr(g_lang == LANG_DE ? "Prüfen & anlegen"
+                           : (g_lang == LANG_FR ? "Vérifier et créer"
+                                                : "Check & create"));
   h += F("};"
          // Where the answer of the address test goes. An online service's card
          // sets its own line.
@@ -490,6 +495,11 @@ static String body() {
          // Everything else lives on the device: a create assistant, a numeric
          // window, a screen that reads the server as it opens. Saying so beats
          // showing a control that cannot work here.
+         "else if(d.id==='sp_fields'){"
+         "const b=document.createElement('button');b.className='quiet';b.type='button';b.textContent=M.ef;"
+         "b.addEventListener('click',()=>{b.disabled=true;post('/api/spoolman/extra-fields','').then(r=>{"
+         "b.disabled=false;flash('os-s',r.text||(r.ok?WS.ok:WS.err),!r.ok,6000);if(r.ok)load();});});"
+         "v.appendChild(b);}"
          "else{const t=document.createElement('span');t.className='od';"
          "t.textContent=M.dev;v.appendChild(t);}"
 
@@ -867,6 +877,62 @@ static void routes(WebServer &srv) {
     }
     filamanSetDeviceToken(token);
     srv.send(200, "text/plain", T(STR_W_SAVED));
+  });
+
+  srv.on("/api/spoolman/extra-fields", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_BACKEND))) return;
+    if (backendIsFilaMan() || backendIsBamBuddy()) {
+      srv.send(409, "text/plain", "Spoolman only");
+      return;
+    }
+    if (!backendIsConfigured()) {
+      srv.send(400, "text/plain", T(STR_W_HOST_EMPTY));
+      return;
+    }
+    const char* req[4];
+    int n = 0;
+    req[n++] = LAST_DRIED_FIELD;
+    const char* tkey = tagFieldKey();
+    if (tkey && tkey[0] && n < 4) req[n++] = tkey;
+    if (g_hw_uid_write && n < 4) req[n++] = RFID_TAG_FIELD;
+    const int comp = tagCompanionField();
+    if (comp >= 0 && n < 4) req[n++] = tagFieldSpec((uint8_t)comp).key;
+
+    JsonDocument doc;
+    const int gc = backendGetSpoolFieldsJson(backendBaseUrl(), doc, 6000);
+    if (gc < 200 || gc >= 300) {
+      srv.send(502, "text/plain", String("HTTP ") + gc);
+      return;
+    }
+    int created = 0, failed = 0;
+    for (int i = 0; i < n; i++) {
+      bool exists = false;
+      if (doc.is<JsonArray>()) {
+        for (JsonVariant v : doc.as<JsonArray>()) {
+          const char* k = v["key"] | "";
+          if (strcmp(k, req[i]) == 0) { exists = true; break; }
+        }
+      }
+      if (!exists) {
+        const int cc = backendCreateSpoolField(backendBaseUrl(), req[i], 6000);
+        if (cc >= 200 && cc < 300) created++;
+        else failed++;
+      }
+    }
+    backendInvalidateExtraFieldCache();
+    char buf[96];
+    if (failed > 0) {
+      snprintf(buf, sizeof(buf), "Created %d, failed %d", created, failed);
+      srv.send(502, "text/plain", buf);
+    } else if (created > 0) {
+      snprintf(buf, sizeof(buf),
+               g_lang == LANG_DE ? "%d Feld(er) angelegt" : (g_lang == LANG_FR ? "%d champ(s) créé(s)" : "Created %d field(s)"),
+               created);
+      srv.send(200, "text/plain", buf);
+    } else {
+      srv.send(200, "text/plain",
+               g_lang == LANG_DE ? "Alle Felder vorhanden" : (g_lang == LANG_FR ? "Tous les champs existent" : "All fields present"));
+    }
   });
 }
 

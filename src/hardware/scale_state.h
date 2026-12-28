@@ -13,6 +13,20 @@ void saveBagWeight(float weight);
 void saveTareOffset(int32_t offset, const char *source);
 void resetScaleFilter();
 
+// Shared stability source for the Display, Scale tab (/scale), and WebUI
+// calibration flow: updated every 200 ms by appLoop() from the same moving
+// average window used by diagnostics and auto-tare.
+#define SCALE_STABLE_SPREAD_G   1.5f
+void    scaleNoteReading(int32_t raw, float spread_g);
+int32_t scaleLastRaw();
+float   scaleSpreadG();
+bool    scaleIsStable();
+
+// Keeps auto-tare paused for 120 s while a guided calibration runs in the
+// WebUI, so the freshly set zero cannot drift between Step 1 and Step 2.
+void    scaleWebCalTouch();
+bool    scaleWebCalActive();
+
 // Drift correction for an empty pad. Call once per new sample, after
 // scale_weight_g has been updated. `allowed` is false whenever something other
 // than an empty pad could explain a small reading: a tag on the reader, a

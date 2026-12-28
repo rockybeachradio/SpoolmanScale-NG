@@ -17,7 +17,9 @@
 #include "services/backend.h"
 #include "services/backend_api.h"
 #include "services/spoolman_actions.h"
+#include "services/time_service.h"
 #include "services/user_options.h"
+#include "ui/date_display.h"
 #include "ui/main_screen.h"
 #include "ui/spoolman_lookup.h"
 #include "web/web_access.h"
@@ -49,6 +51,12 @@ static String scaleLiveJson() {
   JsonDocument doc;
   doc["scaleFitted"]  = g_scale_fitted;
   doc["scaleReady"]   = scale_ready;
+  doc["stable"]       = scaleIsStable();
+  doc["raw"]          = (long)scaleLastRaw();
+  doc["spreadG"]      = roundf(scaleSpreadG() * 100.0f) / 100.0f;
+  doc["calFactor"]    = cal_factor;
+  doc["canDried"]     = backendCanPatchLastDried();
+  doc["canTareSpool"] = backendCanTareSpool();
   doc["grossG"]       = roundf(scale_weight_g * 10.0f) / 10.0f;
   doc["netG"]         = roundf(currentNetWeight() * 10.0f) / 10.0f;
   doc["bagG"]         = roundf(bag_weight_g * 10.0f) / 10.0f;
@@ -78,6 +86,7 @@ static String scaleLiveJson() {
     sp["spoolWeightG"]= roundf(sm_spool_weight * 10.0f) / 10.0f;
     sp["pageUrl"]     = sm_page_url;
     sp["boundUids"]   = smBoundUidCount();
+    sp["lastDried"]   = sm_last_dried;
   }
   String out;
   serializeJson(doc, out);
@@ -224,7 +233,7 @@ static String body() {
            "activeSp:'Aktive Spulen',archSp:'Archivierte Spulen',fromDb:'Aus Datenbank',"
            "openSpools:'In Spulen-Übersicht öffnen',bagW:'Beutelgewicht',autoW:'Auto-Wiegen',"
            "vendor:'Hersteller',material:'Material',location:'Lagerort',stored:'Gespeichert',tareW:'Leergewicht',"
-           "on:'Ein',off:'Aus',tareOk:'Tara auf 0 g gesetzt',beDown:'Keine Verbindung zum Backend',beDownSub:'Server / Netzwerk prüfen',beOpen:'Backend-Einstellungen',pickVendor:'1. Hersteller wählen',pickFil:'2. Filament wählen',pickConf:'3. Spule anlegen',back:'Zurück',search:'Suchen…',loading:'Lade Filamente…',noFils:'Keine Filamente gefunden',price:'Preis',filCount:'Filamente',refresh:'Aktualisieren',saveLbl:'GEWICHT SPEICHERN'};");
+           "on:'Ein',off:'Aus',tareOk:'Tara auf 0 g gesetzt',beDown:'Keine Verbindung zum Backend',beDownSub:'Server / Netzwerk prüfen',beOpen:'Backend-Einstellungen',pickVendor:'1. Hersteller wählen',pickFil:'2. Filament wählen',pickConf:'3. Spule anlegen',back:'Zurück',search:'Suchen…',loading:'Lade Filamente…',noFils:'Keine Filamente gefunden',price:'Preis',filCount:'Filamente',refresh:'Aktualisieren',saveLbl:'GEWICHT SPEICHERN',dried:'Heute getrocknet',lastDried:'Zuletzt getrocknet',chgLoc:'Ändern',clrLoc:'Kein Lagerort',reactivate:'Reaktivieren',saveTareW:'Speichern'};");
   } else if (g_lang == LANG_FR) {
     h += F("noSpool:'Aucune bobine',placeSpool:'Poser une bobine sur la balance',tapTare:'Toucher pour tarer',"
            "noTag:'Bobine sans tag NFC',noTagSub:'Toucher pour Bobine par ID',tapId:'Bobine par ID',"
@@ -238,7 +247,7 @@ static String body() {
            "activeSp:'Bobines actives',archSp:'Bobines archivées',fromDb:'Depuis la base',"
            "openSpools:'Ouvrir la liste des bobines',bagW:'Poids du sac',autoW:'Pesée auto',"
            "vendor:'Fabricant',material:'Matériau',location:'Emplacement',stored:'Enregistré',tareW:'Tare bobine',"
-           "on:'Activé',off:'Désactivé',tareOk:'Tare réglée à 0 g',beDown:'Serveur backend inaccessible',beDownSub:'Vérifiez le serveur / réseau',beOpen:'Paramètres backend',pickVendor:'1. Choisir un fabricant',pickFil:'2. Choisir un filament',pickConf:'3. Créer la bobine',back:'Retour',search:'Rechercher…',loading:'Chargement des filaments…',noFils:'Aucun filament trouvé',price:'Prix',filCount:'filaments',refresh:'Actualiser',saveLbl:'ENREGISTRER LE POIDS'};");
+           "on:'Activé',off:'Désactivé',tareOk:'Tare réglée à 0 g',beDown:'Serveur backend inaccessible',beDownSub:'Vérifiez le serveur / réseau',beOpen:'Paramètres backend',pickVendor:'1. Choisir un fabricant',pickFil:'2. Choisir un filament',pickConf:'3. Créer la bobine',back:'Retour',search:'Rechercher…',loading:'Chargement des filaments…',noFils:'Aucun filament trouvé',price:'Prix',filCount:'filaments',refresh:'Actualiser',saveLbl:'ENREGISTRER LE POIDS',dried:'Séchée aujourd\\'hui',lastDried:'Dernier séchage',chgLoc:'Modifier',clrLoc:'Aucun emplacement',reactivate:'Réactiver',saveTareW:'Enregistrer'};");
   } else {
     h += F("noSpool:'No spool',placeSpool:'Place a spool on the scale',tapTare:'Tap to Tare',"
            "noTag:'Spool without NFC tag',noTagSub:'Click for Spool by ID',tapId:'Spool by ID',"
@@ -252,7 +261,7 @@ static String body() {
            "activeSp:'Active Spools',archSp:'Archived Spools',fromDb:'New from Database',"
            "openSpools:'Open Spools list',bagW:'Bag weight',autoW:'Auto-Weight',"
            "vendor:'Manufacturer',material:'Material',location:'Location',stored:'Stored',tareW:'Empty spool',"
-           "on:'On',off:'Off',tareOk:'Scale tared to 0 g',beDown:'Backend unreachable',beDownSub:'Please check server / network',beOpen:'Backend Settings',pickVendor:'1. Choose Manufacturer',pickFil:'2. Choose Filament',pickConf:'3. Create Spool',back:'Back',search:'Search…',loading:'Loading filaments…',noFils:'No filaments found',price:'Price',filCount:'filaments',refresh:'Refresh',saveLbl:'TAP TO SAVE WEIGHT'};");
+           "on:'On',off:'Off',tareOk:'Scale tared to 0 g',beDown:'Backend unreachable',beDownSub:'Please check server / network',beOpen:'Backend Settings',pickVendor:'1. Choose Manufacturer',pickFil:'2. Choose Filament',pickConf:'3. Create Spool',back:'Back',search:'Search…',loading:'Loading filaments…',noFils:'No filaments found',price:'Price',filCount:'filaments',refresh:'Refresh',saveLbl:'TAP TO SAVE WEIGHT',dried:'Dried today',lastDried:'Last dried',chgLoc:'Change',clrLoc:'No location',reactivate:'Reactivate',saveTareW:'Save'};");
   }
 
   h += F(R"JS(
@@ -264,20 +273,52 @@ function closeDrawer(){openPanel='';$('ng-drawer').classList.remove('open');$('n
 function showDrawer(kind,title,html){openPanel=kind;$('dr-title').textContent=title;$('dr-body').innerHTML=html;$('dr-msg').textContent='';$('ng-drawer').classList.add('open');$('ng-left').classList.toggle('sel',kind==='info'||kind==='id'||kind==='newcopy');$('ng-right').classList.toggle('sel',kind==='weight');}
 function openMoreInfo(){
   if(!D||!D.spool)return;const s=D.spool;
+  const tareCtrl=D.canTareSpool
+    ?('<input type="number" id="mi-tw" min="0" max="2000" step="1" value="'+Math.round(s.spoolWeightG)+'" style="width:82px"> g '
+      +'<button type="button" class="quiet" style="padding:4px 10px" onclick="doTareWeight()">'+L.saveTareW+'</button>')
+    :(Math.round(s.spoolWeightG)+' g');
   const html='<div class="rows">'
     +'<div class="row"><span class="k">'+L.vendor+'</span><span class="v">'+esc(s.vendor||'—')+'</span></div>'
     +'<div class="row"><span class="k">'+L.material+'</span><span class="v">'+esc(s.material||'—')+' · '+esc(s.name||'—')+'</span></div>'
-    +'<div class="row"><span class="k">'+L.location+'</span><span class="v">'+esc(s.location||'—')+'</span></div>'
+    +'<div class="row"><span class="k">'+L.location+'</span><span class="v">'+esc(s.location||'—')
+      +' <button type="button" class="quiet" style="padding:4px 10px;margin-left:6px" onclick="openLocPicker()">'+L.chgLoc+'</button></span></div>'
+    +'<div id="mi-locbox" style="display:none;margin:8px 0;padding:10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)"></div>'
+    +'<div class="row"><span class="k">'+L.lastDried+'</span><span class="v">'+esc(s.lastDried||'—')+'</span></div>'
     +'<div class="row"><span class="k">'+L.stored+'</span><span class="v">'+Math.round(s.remainingG)+' / '+Math.round(s.totalG)+' g</span></div>'
-    +'<div class="row"><span class="k">'+L.tareW+'</span><span class="v">'+Math.round(s.spoolWeightG)+' g</span></div></div>'
+    +'<div class="row"><span class="k">'+L.tareW+'</span><span class="v">'+tareCtrl+'</span></div></div>'
     +'<label class="check" style="margin:12px 0"><input type="checkbox" id="mi-free" checked><span>'+L.freeTag+'</span></label>'
     +'<div class="ng-inline">'
+    +(D.canDried&&!D.archived?'<button type="button" class="quiet" onclick="doDried()">'+L.dried+'</button>':'')
+    +(D.archived?'<button type="button" onclick="doReactivate()">'+L.reactivate+'</button>':'')
     +'<button type="button" class="quiet" onclick="doUnlink()">'+L.unlink+'</button>'
-    +'<button type="button" class="danger" onclick="doArchive()">'+L.archive+'</button>'
+    +(!D.archived?'<button type="button" class="danger" onclick="doArchive()">'+L.archive+'</button>':'')
     +(s.pageUrl?'<a class="quiet" style="text-decoration:none;display:inline-flex;align-items:center;padding:8px 14px;border-radius:10px;border:1px solid var(--line)" href="'+esc(s.pageUrl)+'" target="_blank" rel="noopener">'+esc(D.backendName||'Backend')+' &#8599;</a>':'')
     +'</div>';
   showDrawer('info',L.moreInfo+' · #'+s.id,html);
 }
+function doDried(){post('/api/scale/dried','').then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok)poll();});}
+function doReactivate(){post('/api/scale/reactivate','').then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok){closeDrawer();poll();}});}
+function doTareWeight(){const w=parseFloat(($('mi-tw')||{}).value||'');if(!isFinite(w)||w<0||w>2000){flash('dr-msg',WS.err,true,3000);return;}post('/api/scale/tare-weight',JSON.stringify({spoolWeight:w})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok)poll();});}
+function openLocPicker(){
+  const box=$('mi-locbox');if(!box)return;
+  if(box.style.display==='block'){box.style.display='none';return;}
+  box.style.display='block';box.innerHTML='<p class="hint">'+L.loading+'</p>';
+  fetch('/api/scale/locations',{cache:'no-store'}).then(r=>r.json()).then(d=>{
+    const items=(d&&d.items)||[];
+    let h='<div class="ng-inline" style="margin-bottom:8px">'
+      +'<input type="text" id="mi-loc-in" value="'+esc((D&&D.spool&&D.spool.location)||'')+'" placeholder="'+L.location+'" style="flex:1;min-width:140px">'
+      +'<button type="button" onclick="saveLoc($(\'mi-loc-in\').value)">'+L.saveTareW+'</button>'
+      +'<button type="button" class="quiet" onclick="saveLoc(\'\')">'+L.clrLoc+'</button></div>';
+    if(items.length){
+      h+='<div class="ng-inline">';
+      items.forEach(loc=>{h+='<button type="button" class="quiet" style="padding:5px 10px" data-loc="'+esc(loc)+'" onclick="saveLoc(this.dataset.loc)">'+esc(loc)+'</button>';});
+      h+='</div>';
+    }
+    box.innerHTML=h;
+  }).catch(()=>{box.innerHTML='<p class="hint">'+WS.err+'</p>';});
+}
+function saveLoc(loc){post('/api/scale/location',JSON.stringify({location:loc||''})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok){const b=$('mi-locbox');if(b)b.style.display='none';poll();}});}
+
 function openWeightOpts(){
   if(!D||!D.spool)return;
   const html='<div class="rows" style="margin-bottom:12px">'
@@ -411,13 +452,8 @@ function render(d){
   $('wt-kick').textContent=(st==='spool')?L.netW:L.grossW;
   $('wt-num').textContent=wtReady?Math.round(val):'---';
   const stab=$('wt-stab'),stxt=$('wt-stab-t');
-  if(!wtReady){stab.style.display='none';hist=[];}
-  else{
-    hist.push(d.grossG);if(hist.length>3)hist.shift();
-    const spread=hist.length>=2?Math.max(...hist)-Math.min(...hist):99;
-    if(spread<=1.5){stab.style.display='inline-flex';stxt.textContent=L.stable;}
-    else{stab.style.display='none';}
-  }
+  if(wtReady&&d.stable){stab.style.display='inline-flex';stxt.textContent=L.stable;}
+  else{stab.style.display='none';}
   let pct=0;if(st==='spool'&&d.spool.totalG>0){pct=Math.max(0,Math.min(100,Math.round(d.netG*100/d.spool.totalG)));}
   $('wt-bar').style.width=(st==='spool'&&wtReady?pct:0)+'%';
   $('wt-pct').textContent=(st==='spool'&&wtReady)?(pct+' %'):'-- %';
@@ -654,8 +690,117 @@ static void routes(WebServer &srv) {
     querySpoolmanById(newId);
     srv.send(200, "application/json", String("{\"ok\":true,\"id\":") + newId + "}");
   });
-}
 
+  srv.on("/api/scale/dried", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, label())) return;
+    if (!sm_found || sm_archived || sm_id <= 0) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No active spool\"}");
+      return;
+    }
+    if (!backendCanPatchLastDried()) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"Backend does not support last dried\"}");
+      return;
+    }
+    char iso[32];
+    if (!nowIsoUtc(iso, sizeof(iso))) {
+      srv.send(503, "application/json", "{\"ok\":false,\"error\":\"Time not synced\"}");
+      return;
+    }
+    const int code = backendPatchSpoolLastDried(cfg_spoolman_base, sm_id, iso, 5000);
+    if (code >= 200 && code < 300) {
+      char today[11], de_date[12];
+      isoDayLocal(iso, today, sizeof(today));
+      isoToDe(today, de_date, sizeof(de_date));
+      strncpy(sm_last_dried, de_date, sizeof(sm_last_dried) - 1);
+      sm_last_dried[sizeof(sm_last_dried) - 1] = '\0';
+      srv.send(200, "application/json", String("{\"ok\":true,\"lastDried\":\"") + jsonEsc(sm_last_dried) + "\"}");
+    } else {
+      srv.send(502, "application/json", String("{\"ok\":false,\"error\":\"Backend HTTP ") + code + "\"}");
+    }
+  });
+
+  srv.on("/api/scale/locations", HTTP_GET, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, label())) return;
+    if (!backendIsConfigured()) {
+      srv.send(503, "application/json", "{\"ok\":false,\"error\":\"Backend not configured\"}");
+      return;
+    }
+    JsonDocument raw;
+    const int code = backendGetLocationsJson(cfg_spoolman_base, raw, 5000);
+    if (code < 200 || code >= 300) {
+      srv.send(502, "application/json", String("{\"ok\":false,\"error\":\"Backend HTTP ") + code + "\"}");
+      return;
+    }
+    JsonDocument out;
+    out["ok"] = true;
+    JsonArray items = out["items"].to<JsonArray>();
+    if (raw.is<JsonArray>()) {
+      for (JsonVariant v : raw.as<JsonArray>()) {
+        const char* name = v.is<const char*>() ? v.as<const char*>() : (v["name"] | "");
+        if (name && name[0]) items.add(name);
+      }
+    }
+    String resp;
+    serializeJson(out, resp);
+    srv.send(200, "application/json", resp);
+  });
+
+  srv.on("/api/scale/location", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, label())) return;
+    if ((!sm_found && !sm_archived) || sm_id <= 0) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No spool selected\"}");
+      return;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, srv.arg("plain")) != DeserializationError::Ok) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+      return;
+    }
+    const char* loc = doc["location"] | "";
+    const int code = backendPatchSpoolLocation(cfg_spoolman_base, sm_id, loc, 5000);
+    if (code >= 200 && code < 300) {
+      strncpy(sm_location_name, loc, sizeof(sm_location_name) - 1);
+      sm_location_name[sizeof(sm_location_name) - 1] = '\0';
+      srv.send(200, "application/json", "{\"ok\":true}");
+    } else {
+      srv.send(502, "application/json", String("{\"ok\":false,\"error\":\"Backend HTTP ") + code + "\"}");
+    }
+  });
+
+  srv.on("/api/scale/tare-weight", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, label())) return;
+    if ((!sm_found && !sm_archived) || sm_id <= 0) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No spool selected\"}");
+      return;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, srv.arg("plain")) != DeserializationError::Ok) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+      return;
+    }
+    const float w = doc["spoolWeight"] | -1.0f;
+    if (!isfinite(w) || w < 0.0f || w > 2000.0f) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid weight\"}");
+      return;
+    }
+    patchSpoolWeight(w);
+    sm_spool_weight = w;
+    srv.send(200, "application/json", String("{\"ok\":true,\"spoolWeightG\":") + String(w, 1) + "}");
+  });
+
+  srv.on("/api/scale/reactivate", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, label())) return;
+    if (!sm_archived || sm_id <= 0) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No archived spool\"}");
+      return;
+    }
+    if (!reactivateSpool(currentNetWeight())) {
+      srv.send(502, "application/json", "{\"ok\":false,\"error\":\"Reactivate failed\"}");
+      return;
+    }
+    srv.send(200, "application/json", "{\"ok\":true}");
+  });
+}
 const WebPage PAGE_SCALE_LIVE = {
   "/", label, GATE_OPEN, nullptr,
   body, routes

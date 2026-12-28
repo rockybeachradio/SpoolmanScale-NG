@@ -22,11 +22,14 @@
 #include "app/app_state.h"
 #include "app/deferred_actions.h"
 #include "app_config.h"
+#include "hardware/climate_sensor.h"
 #include "hardware/display.h"
+#include "services/climate_units.h"
 #include "hardware/fuel_gauge.h"
 #include "hardware/sd_logger.h"
 #include "hardware/sound.h"
 #include "ui/main_screen.h"
+#include "services/backend.h"
 #include "services/device_name.h"
 #include "services/list_limits.h"
 #include "services/mdns_service.h"
@@ -422,18 +425,56 @@ static void addEnergyCard(String &h) {
 static void addLanguageCard(String &h) {
   h += F("<div class='card wide'><h2>");
   h += T(STR_LANG_TITLE);
-  h += F("</h2><div class='inrow'><select id='lng' style='flex:0 1 240px'>"
+  h += F("</h2><div class='grid'>"
+         "<div class='field'><label>");
+  h += T(STR_LANG_TITLE);
+  h += F("</label><select id='lng'>"
          "<option value='0'");
   if (g_lang == LANG_DE) h += F(" selected");
   h += F(">Deutsch</option><option value='1'");
   if (g_lang == LANG_EN) h += F(" selected");
   h += F(">English</option><option value='2'");
   if (g_lang == LANG_FR) h += F(" selected");
-  h += F(">Français</option></select><span class='hint' style='flex:1;margin:0'>");
+  h += F(">Français</option></select><span class='hint'>");
   if (g_lang == LANG_DE)      h += F("Gilt für Display und Weboberfläche.");
   else if (g_lang == LANG_FR) h += F("S'applique à l'écran et à l'interface web.");
   else                        h += F("Applies to both the display and this WebUI.");
-  h += F("</span></div><span class='msg' id='lng-s'></span></div>");
+  h += F("</span></div>"
+         "<div class='field'><label>");
+  h += htmlEsc(T(STR_DATE_FMT_LABEL));
+  h += F("</label><select id='dfmt'>"
+         "<option value='0'");
+  if (g_date_fmt == DATE_FMT_DMY) h += F(" selected");
+  h += F(">DD.MM.YYYY</option><option value='1'");
+  if (g_date_fmt == DATE_FMT_ISO) h += F(" selected");
+  h += F(">YYYY-MM-DD</option><option value='2'");
+  if (g_date_fmt == DATE_FMT_US) h += F(" selected");
+  h += F(">MM/DD/YYYY</option></select><span class='msg' id='dfmt-s'></span></div>");
+  if (climateSensorPresent()) {
+    h += F("<div class='field'><label>");
+    if (g_lang == LANG_DE)      h += F("Raumtemperatur-Einheit");
+    else if (g_lang == LANG_FR) h += F("Unité de température ambiante");
+    else                        h += F("Room temperature unit");
+    h += F("</label><select id='tunit'>"
+           "<option value='0'");
+    if (!climateFahrenheit()) h += F(" selected");
+    h += F(">°C (Celsius)</option><option value='1'");
+    if (climateFahrenheit()) h += F(" selected");
+    h += F(">°F (Fahrenheit)</option></select><span class='msg' id='tunit-s'></span></div>");
+  }
+  h += F("</div><span class='msg' id='lng-s'></span></div>");
+}
+
+static void addFactoryResetCard(String &h) {
+  h += F("<div class='card wide'><h2>");
+  h += htmlEsc(T(STR_BTN_FACTORY_RESET));
+  h += F("</h2><p class='hint' style='margin-bottom:12px'>");
+  char msg[256];
+  backendText(T(STR_FACTORY_RESET_MSG), msg, sizeof(msg));
+  h += htmlEsc(msg);
+  h += F("</p><div class='inrow'><button class='danger' id='fr-b' type='button'>");
+  h += htmlEsc(T(STR_FACTORY_RESET_CONFIRM));
+  h += F("</button><span class='msg' id='fr-s'></span></div></div>");
 }
 
 static void addPasswordCard(String &h) {
@@ -675,6 +716,23 @@ static void addScript(String &h) {
          "else{flash('pw-s',r.d&&r.d.error?r.d.error:WS.err,true,5000);}});}"
          "if($('pw-save'))$('pw-save').addEventListener('click',()=>sendPw(false));"
          "if($('pw-off'))$('pw-off').addEventListener('click',()=>sendPw(true));"
+         "if($('dfmt'))$('dfmt').addEventListener('change',()=>postFlash('/api/dateformat',$('dfmt').value,'dfmt-s'));"
+         "if($('tunit'))$('tunit').addEventListener('change',()=>postFlash('/api/tempunit',$('tunit').value,'tunit-s'));"
+         "const FR_ASK=");
+  h += jsStr(T(STR_FACTORY_RESET_TITLE));
+  h += F(",FR_MSG=");
+  { char m[256]; backendText(T(STR_FACTORY_RESET_MSG), m, sizeof(m)); h += jsStr(m); }
+  h += F(",FR_OK=");
+  h += jsStr(g_lang == LANG_DE ? "Werkseinstellungen werden wiederhergestellt — Gerät startet neu…"
+           : (g_lang == LANG_FR ? "Réinitialisation d'usine en cours — redémarrage…"
+                                : "Factory reset started — device is restarting…"));
+  h += F(";"
+         "if($('fr-b'))$('fr-b').addEventListener('click',()=>{"
+         "if(!confirm(FR_ASK+'\n\n'+FR_MSG))return;"
+         "$('fr-b').disabled=true;"
+         "post('/api/factory-reset','CONFIRM').then(r=>{"
+         "if(r.ok)flash('fr-s',FR_OK,false,15000);"
+         "else{$('fr-b').disabled=false;flash('fr-s',WS.err,true,5000);}});});"
          "load();"
          "</script>");
 }
@@ -718,6 +776,7 @@ static String body() {
   addPasswordCard(h);
   nfcResetCard(h);
   configBackupCard(h);
+  addFactoryResetCard(h);
   sectionClose(h);
   if (webGateOpen(GATE_MAINT)) {
     addEmbedSection(h, "logs", "/logs?embed=1", T(STR_W_NAV_LOGS),
@@ -1025,6 +1084,42 @@ static void routes(WebServer &srv) {
     }
     webSetPassword(nxt);
     srv.send(200, "application/json", "{\"ok\":true,\"set\":true}");
+  });
+
+  srv.on("/api/dateformat", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    const int v = srv.arg("plain").toInt();
+    if (v < 0 || v > 2) {
+      srv.send(400, "application/json", "{\"ok\":false}");
+      return;
+    }
+    g_date_fmt = (uint8_t)v;
+    prefsPutUChar("date_fmt", (uint8_t)v);
+    web_settings_refresh_pending = true;
+    logSDf("Web: date format -> %d", v);
+    srv.send(200, "application/json", "{\"ok\":true}");
+  });
+
+  srv.on("/api/tempunit", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    const bool f = (srv.arg("plain").toInt() != 0);
+    climateSetFahrenheit(f);
+    header_redraw_pending = true;
+    web_settings_refresh_pending = true;
+    logSDf("Web: temperature unit -> %s", f ? "F" : "C");
+    srv.send(200, "application/json", f ? "{\"ok\":true,\"v\":1}" : "{\"ok\":true,\"v\":0}");
+  });
+
+  srv.on("/api/factory-reset", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    if (srv.arg("plain") != "CONFIRM") {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Confirmation required\"}");
+      return;
+    }
+    logSD("Web: Factory Reset scheduled");
+    factory_reset_pending = true;
+    factory_reset_at_ms = millis() + 450UL;
+    srv.send(200, "application/json", "{\"ok\":true}");
   });
 }
 

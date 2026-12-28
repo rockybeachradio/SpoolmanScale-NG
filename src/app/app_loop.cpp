@@ -1,6 +1,8 @@
 #include "app_loop.h"
 
 #include <Arduino.h>
+#include <SD.h>
+#include <nvs_flash.h>
 #include <WiFi.h>
 #include <Wire.h>
 #include <lvgl.h>
@@ -863,6 +865,18 @@ void appLoop() {
   // row carries the factor in its subtitle, so the screen has to say the new
   // one - and that means deleting the screen the button lives on, which is
   // exactly what must not happen inside its own callback.
+  if (factory_reset_pending && (long)(millis() - factory_reset_at_ms) >= 0) {
+    factory_reset_pending = false;
+    logSD("Web: Factory Reset - erasing NVS flash partition");
+    Serial.println("Web: Factory Reset - erasing NVS flash partition");
+    prefsDiscardWrites();
+    if (sd_available) SD.end();
+    delay(100);
+    nvs_flash_erase();
+    nvs_flash_init();
+    delay(200);
+    ESP.restart();
+  }
   if (cal_reset_pending) {
     cal_reset_pending = false;
     // Zero first, while the old factor can still say in grams what it took.
@@ -1586,6 +1600,8 @@ void appLoop() {
     // A window that is not full yet spans a tare or a fresh start, so its
     // spread says nothing about the wiring. Reported as zero until it fills,
     // which keeps the sustain timer from arming on the way up.
+    const float spread_g = scale_filter_full ? (hi - lo) : 999.0f;
+    scaleNoteReading(raw, spread_g);
     diagnosticsNoteSample(scale_weight_g, scale_filter_full ? (hi - lo) : 0.0f);
 
     // A load appearing on the pad counts as activity, so the panel
@@ -1596,7 +1612,7 @@ void appLoop() {
     // deliberately: a tag in range, a spool adopted without one, or a popup
     // that is about to use the weight, or the calibration screen, where the
     // zero the user just set has to hold until the factor is computed.
-    const bool calibrating = scr_factor && !lv_obj_has_flag(scr_factor, LV_OBJ_FLAG_HIDDEN);
+    const bool calibrating = (scr_factor && !lv_obj_has_flag(scr_factor, LV_OBJ_FLAG_HIDDEN)) || scaleWebCalActive();
     // Nor while an empty spool is taken off by hand: the pad then reads near
     // zero with that very spool on it, and a re-zero would drop the spool.
     scaleAutoTareTick(!tag_present && !aw_adopted && !idSpoolActive() && !calibrating && !isConfirmPopupOpen() &&

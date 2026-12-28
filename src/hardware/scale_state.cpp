@@ -11,7 +11,33 @@
 #include "hardware/sd_logger.h"
 #include "services/diagnostics.h"
 #include "services/zero_check.h"
+#include "hardware/scale.h"
 #include <math.h>
+
+static int32_t       s_scale_last_raw   = 0;
+static float         s_scale_spread_g   = 999.0f;
+static unsigned long s_web_cal_until_ms = 0;
+
+void scaleNoteReading(int32_t raw, float spread_g) {
+  s_scale_last_raw = raw;
+  s_scale_spread_g = spread_g;
+}
+
+int32_t scaleLastRaw() { return s_scale_last_raw; }
+float   scaleSpreadG() { return s_scale_spread_g; }
+
+bool scaleIsStable() {
+  return g_scale_fitted && scale_ready && scaleHardwarePresent() &&
+         scale_filter_full && s_scale_spread_g <= SCALE_STABLE_SPREAD_G;
+}
+
+void scaleWebCalTouch() {
+  s_web_cal_until_ms = millis() + 120000UL;
+}
+
+bool scaleWebCalActive() {
+  return s_web_cal_until_ms != 0 && (long)(s_web_cal_until_ms - millis()) > 0;
+}
 
 
 void saveCalFactor(float factor) {
@@ -53,6 +79,7 @@ void resetScaleFilter() {
   memset(scale_filter_buf, 0, sizeof(scale_filter_buf));
   scale_filter_idx = 0;
   scale_filter_full = false;
+  s_scale_spread_g = 999.0f;
 }
 
 void scaleAutoTareTick(bool allowed, float spread_g) {
