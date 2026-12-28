@@ -24,17 +24,17 @@ extern const WebPage PAGE_THEME;
 // to a printer, and the device itself, set up once and serviced now and then.
 const WebPage* const WEB_PAGES[] = {
   &PAGE_SCALE_LIVE,
-  &PAGE_STATUS,
   &PAGE_DRYING,
   &PAGE_TAGS,
   &PAGE_SPOOLS,
   &PAGE_PRINTER,
   &PAGE_LABEL,
-  &PAGE_CONFIG,
   &PAGE_THEME,
+  &PAGE_STATUS,
   &PAGE_BACKEND,
   &PAGE_LOGS,
   &PAGE_FIRMWARE,
+  &PAGE_CONFIG,
 };
 
 const size_t WEB_PAGE_COUNT = sizeof(WEB_PAGES) / sizeof(WEB_PAGES[0]);
@@ -56,7 +56,11 @@ bool webPageVisible(const WebPage &p) {
 // URL, routes and gate (GATE_CONFIG, the same as its parent's), so a closed
 // switch still hides exactly what it hid before.
 const WebPage* webPageNavParent(const WebPage &p) {
-  return &p == &PAGE_THEME ? &PAGE_CONFIG : nullptr;
+  if (&p == &PAGE_THEME || &p == &PAGE_STATUS || &p == &PAGE_BACKEND ||
+      &p == &PAGE_LOGS  || &p == &PAGE_FIRMWARE) {
+    return &PAGE_CONFIG;
+  }
+  return nullptr;
 }
 
 bool webPageStartsNavGroup(const WebPage &p) {

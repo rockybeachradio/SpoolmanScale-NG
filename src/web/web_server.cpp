@@ -264,37 +264,54 @@ static void registerRoutes() {
   // Every page and every endpoint it owns, straight from the one table. The
   // page route itself is wrapped here so the gate check and the chrome happen
   // in one place and cannot be forgotten in a new page.
+  // Legacy /scale URL redirects to the Scale landing page (/).
+  ota_server.on("/scale", HTTP_GET, []() {
+    ota_server.sendHeader("Location", "/");
+    ota_server.send(302, "text/plain", "");
+  });
+
   for (size_t i = 0; i < WEB_PAGE_COUNT; i++) {
-    // Captured as a pointer by value, not as a reference to the loop
-    // variable. The descriptor itself lives in ROM either way, but a
-    // by-value pointer says so at the capture and leaves nothing to reason
-    // about once the loop has ended.
     const WebPage *pg = WEB_PAGES[i];
     ota_server.on(pg->path, HTTP_GET, [pg]() {
-      // A page that does not apply to this device is absent, not refused:
-      // there is no backend page at all on Spoolman.
       if (pg->applies && !pg->applies()) {
         ota_server.send(404, "text/plain", "Not found");
         return;
       }
       if (!webRequire(ota_server, pg->gate, webPageLabel(*pg))) return;
+
+      // Status, Backend, Logs and Firmware live inside Settings as collapsible
+      // accordions. Direct visits (/ota, /status, /backend, /logs) redirect to
+      // /config#sec-...; ?embed=1 renders the frameless body for the accordion.
+      const char *embed_hash = nullptr;
+      if      (strcmp(pg->path, "/status")  == 0) embed_hash = "/config#sec-status";
+      else if (strcmp(pg->path, "/backend") == 0) embed_hash = "/config#sec-backend";
+      else if (strcmp(pg->path, "/logs")    == 0) embed_hash = "/config#sec-logs";
+      else if (strcmp(pg->path, "/ota")     == 0) embed_hash = "/config#sec-firmware";
+
+      const bool embedded = embed_hash && ota_server.arg("embed") == "1";
+      if (embed_hash && !embedded) {
+        ota_server.sendHeader("Location", embed_hash);
+        ota_server.send(302, "text/plain", "");
+        return;
+      }
+
       String html = webShellHead(webPageLabel(*pg));
-      html += webShellHeader();
-      html += webShellNav(pg->path);
+      if (embedded) {
+        html += F("<style>body{padding:0;min-height:0;background:transparent}.wrap{max-width:none;gap:14px}</style>");
+      } else {
+        html += webShellHeader();
+        html += webShellNav(pg->path);
+      }
       html += pg->body();
-      html += webShellFoot();   // links and disclaimer close the page
-      // No page of the scale inside somebody else's frame: a site on the
-      // same network could otherwise lay its own buttons over Flash, Erase or
-      // Restart and have a visitor click them.
-      ota_server.sendHeader("X-Frame-Options", "DENY");
-      // The one exception is a FilaMan or BamBuddy backend set on the scale,
-      // so its sidebar link or plugin page can show it. A browser that
-      // knows frame-ancestors follows it and skips the DENY above; an older
-      // one keeps refusing every frame. "Embed from any address" widens it
-      // to every origin, see frameAncestors().
+      html += webShellFoot();
+      ota_server.sendHeader("X-Frame-Options", embedded ? "SAMEORIGIN" : "DENY");
       const String frame_origin = frameAncestors();
       if (frame_origin.length()) {
-        ota_server.sendHeader("Content-Security-Policy", "frame-ancestors " + frame_origin);
+        ota_server.sendHeader("Content-Security-Policy",
+                              embedded ? ("frame-ancestors 'self' " + frame_origin)
+                                       : ("frame-ancestors " + frame_origin));
+      } else if (embedded) {
+        ota_server.sendHeader("Content-Security-Policy", "frame-ancestors 'self'");
       }
       ota_server.send(200, "text/html", html);
     });

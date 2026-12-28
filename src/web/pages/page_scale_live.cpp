@@ -56,6 +56,7 @@ static String scaleLiveJson() {
   doc["tagPresent"]   = tag_present;
   doc["tagUid"]       = activeTagUid();
   doc["lookupBusy"]   = lookupPending();
+  doc["backendConfigured"] = backendIsConfigured();
   doc["backendOk"]    = backendIsConfigured() && sm_reachable;
   doc["backendName"]  = backendName();
   doc["backendBase"]  = cfg_spoolman_base;
@@ -131,10 +132,30 @@ static String body() {
          ".ng-mbtn:hover{border-color:#3B82F6}"
          ".ng-mbtn b{font-size:14px}.ng-mbtn span{font-size:12px;color:var(--ink-soft)}"
          ".ng-inline{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}"
+         ".ng-banner{display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"
+         "padding:12px 16px;margin-bottom:14px;border-radius:14px;"
+         "background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.45);color:#fca5a5;font-size:13.5px}"
+         ".ng-banner b{color:#fef2f2}"
+         ".ng-banner a{color:#ffffff;background:rgba(239,68,68,.28);border:1px solid rgba(239,68,68,.55);"
+         "padding:6px 12px;border-radius:9px;text-decoration:none;font-weight:600;font-size:12.5px;white-space:nowrap}"
+         ".ng-pick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}"
+         ".ng-pick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:8px;max-height:320px;overflow-y:auto;padding-right:2px}"
+         ".ng-pick-btn{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;text-align:left;"
+         "background:var(--surface-2);border:1px solid var(--line);color:var(--ink);cursor:pointer;font:inherit}"
+         ".ng-pick-btn:hover{border-color:var(--accent);background:var(--hover)}"
+         ".ng-sw{width:18px;height:18px;border-radius:50%;flex:none;border:1px solid rgba(255,255,255,.25)}"
+         ".ng-pick-meta{min-width:0;display:flex;flex-direction:column;gap:2px}"
+         ".ng-pick-meta b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+         ".ng-pick-meta span{font-size:11.5px;color:var(--ink-soft)}"
+         ".ng-sum{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;"
+         "background:var(--surface-2);border:1px solid var(--line);margin-bottom:14px}"
          "</style>");
 
   // 1:1 NG 2-Card Display Stage
-  h += F("<div class='ng-stage'><div class='ng-grid'>"
+  h += F("<div class='ng-stage'>"
+         "<div class='ng-banner' id='ng-be-warn'><div><b id='ng-be-t'></b> <span id='ng-be-s'></span></div>"
+         "<a href='/config#sec-backend' id='ng-be-a'></a></div>"
+         "<div class='ng-grid'>"
          // Left Card: Spool
          "<div class='ng-card' id='ng-left' role='button' tabindex='0'>"
          "<div class='ng-top'><span class='ng-kick' id='sp-kick'>");
@@ -187,7 +208,7 @@ static String body() {
            "activeSp:'Aktive Spulen',archSp:'Archivierte Spulen',fromDb:'Aus Datenbank',"
            "openSpools:'In Spulen-Übersicht öffnen',bagW:'Beutelgewicht',autoW:'Auto-Wiegen',"
            "vendor:'Hersteller',material:'Material',location:'Lagerort',stored:'Gespeichert',tareW:'Leergewicht',"
-           "on:'Ein',off:'Aus',tareOk:'Tara auf 0 g gesetzt'};");
+           "on:'Ein',off:'Aus',tareOk:'Tara auf 0 g gesetzt',beDown:'Keine Verbindung zum Backend',beDownSub:'Server / Netzwerk prüfen',beOpen:'Backend-Einstellungen',pickVendor:'1. Hersteller wählen',pickFil:'2. Filament wählen',pickConf:'3. Spule anlegen',back:'Zurück',search:'Suchen…',loading:'Lade Filamente…',noFils:'Keine Filamente gefunden',price:'Preis',filCount:'Filamente',refresh:'Aktualisieren'};");
   } else if (g_lang == LANG_FR) {
     h += F("noSpool:'Aucune bobine',placeSpool:'Poser une bobine sur la balance',tapTare:'Toucher : Tare (0 g)',"
            "noTag:'Bobine sans tag NFC',noTagSub:'Toucher pour Bobine par ID',tapId:'Bobine par ID',"
@@ -201,7 +222,7 @@ static String body() {
            "activeSp:'Bobines actives',archSp:'Bobines archivées',fromDb:'Depuis la base',"
            "openSpools:'Ouvrir la liste des bobines',bagW:'Poids du sac',autoW:'Pesée auto',"
            "vendor:'Fabricant',material:'Matériau',location:'Emplacement',stored:'Enregistré',tareW:'Tare bobine',"
-           "on:'Activé',off:'Désactivé',tareOk:'Tare réglée à 0 g'};");
+           "on:'Activé',off:'Désactivé',tareOk:'Tare réglée à 0 g',beDown:'Serveur backend inaccessible',beDownSub:'Vérifiez le serveur / réseau',beOpen:'Paramètres backend',pickVendor:'1. Choisir un fabricant',pickFil:'2. Choisir un filament',pickConf:'3. Créer la bobine',back:'Retour',search:'Rechercher…',loading:'Chargement des filaments…',noFils:'Aucun filament trouvé',price:'Prix',filCount:'filaments',refresh:'Actualiser'};");
   } else {
     h += F("noSpool:'No spool',placeSpool:'Place a spool on the scale',tapTare:'Click: Tare (0 g)',"
            "noTag:'Spool without NFC tag',noTagSub:'Click for Spool by ID',tapId:'Spool by ID',"
@@ -215,7 +236,7 @@ static String body() {
            "activeSp:'Active Spools',archSp:'Archived Spools',fromDb:'New from Database',"
            "openSpools:'Open Spools list',bagW:'Bag weight',autoW:'Auto-Weight',"
            "vendor:'Manufacturer',material:'Material',location:'Location',stored:'Stored',tareW:'Empty spool',"
-           "on:'On',off:'Off',tareOk:'Scale tared to 0 g'};");
+           "on:'On',off:'Off',tareOk:'Scale tared to 0 g',beDown:'Backend unreachable',beDownSub:'Please check server / network',beOpen:'Backend Settings',pickVendor:'1. Choose Manufacturer',pickFil:'2. Choose Filament',pickConf:'3. Create Spool',back:'Back',search:'Search…',loading:'Loading filaments…',noFils:'No filaments found',price:'Price',filCount:'filaments',refresh:'Refresh'};");
   }
 
   h += F(R"JS(
@@ -253,11 +274,12 @@ function openWeightOpts(){
     +'<button type="button" class="danger" onclick="doArchive(true)">'+L.archive+'</button></div>';
   showDrawer('weight',L.weightOpts,html);
 }
+let FILS=null,PICK_V='',PICK_F=null;
 function assignFormsHtml(showNewCopyMenu){
   let m='';
   if(showNewCopyMenu){
     m='<div class="ng-menu">'
-      +'<button type="button" class="ng-mbtn" onclick="document.getElementById(\'cr-fid\').focus()"><b>'+L.newFromFil+'</b><span>'+L.filId+' + '+L.initW+'</span></button>'
+      +'<button type="button" class="ng-mbtn" onclick="openFilPicker()"><b>'+L.newFromFil+'</b><span>'+L.vendor+' &#8594; Filament &#8594; '+L.create+'</span></button>'
       +'<button type="button" class="ng-mbtn" onclick="document.getElementById(\'as-id\').focus()"><b>'+L.enterId+'</b><span>'+L.loadAssign+'</span></button>'
       +'<a class="ng-mbtn" style="text-decoration:none" href="/spools"><b>'+L.activeSp+'</b><span>'+L.openSpools+'</span></a>'
       +'<a class="ng-mbtn" style="text-decoration:none" href="/spools"><b>'+L.archSp+'</b><span>'+L.openSpools+'</span></a>'
@@ -268,9 +290,74 @@ function assignFormsHtml(showNewCopyMenu){
     +'<input type="number" id="as-id" min="1" placeholder="ID">'
     +'<button type="button" onclick="doAssign()">'+L.loadAssign+'</button></div></div>'
     +'<div class="field"><label>'+L.newFromFil+'</label><div class="inrow">'
-    +'<input type="number" id="cr-fid" min="1" placeholder="'+L.filId+'">'
-    +'<input type="number" id="cr-wt" min="1" value="1000" placeholder="'+L.initW+'">'
-    +'<button type="button" onclick="doCreate()">'+L.create+'</button></div></div></div>';
+    +'<button type="button" onclick="openFilPicker()">'+L.vendor+' &#8594; Filament &#8594; '+L.create+'</button></div></div></div>';
+}
+function openFilPicker(forceReload){
+  PICK_V='';PICK_F=null;
+  showDrawer('newcopy',L.newFromFil+' · '+L.pickVendor,'<p class="hint">'+L.loading+'</p>');
+  if(FILS&&!forceReload){renderVendorStep();return;}
+  fetch('/api/scale/filaments',{cache:'no-store'}).then(r=>r.json()).then(d=>{
+    if(!d||!d.ok){$('dr-body').innerHTML='<p class="hint">'+(d&&d.error?esc(d.error):WS.err)+'</p>';return;}
+    FILS=d.items||[];renderVendorStep();
+  }).catch(()=>{$('dr-body').innerHTML='<p class="hint">'+WS.err+'</p>';});
+}
+function renderVendorStep(q){
+  $('dr-title').textContent=L.newFromFil+' · '+L.pickVendor;
+  const counts={};
+  (FILS||[]).forEach(f=>{const v=f.vendor||'—';counts[v]=(counts[v]||0)+1;});
+  const qq=(q||'').trim().toLowerCase();
+  const vs=Object.keys(counts).sort((a,b)=>a.localeCompare(b)).filter(v=>!qq||v.toLowerCase().includes(qq));
+  let h='<div class="ng-pick-head">'
+    +'<input type="text" id="fp-q" value="'+esc(q||'')+'" placeholder="'+L.search+'" oninput="renderVendorStep(this.value)" style="flex:1;min-width:160px">'
+    +'<button type="button" class="quiet" onclick="openFilPicker(true)">'+L.refresh+'</button></div>';
+  if(!vs.length){h+='<p class="hint">'+L.noFils+'</p>';}
+  else{
+    h+='<div class="ng-pick-grid">';
+    vs.forEach(v=>{
+      h+='<button type="button" class="ng-pick-btn" onclick="pickVendor(this.dataset.v)" data-v="'+esc(v)+'">'
+        +'<div class="ng-pick-meta"><b>'+esc(v)+'</b><span>'+counts[v]+' '+L.filCount+'</span></div></button>';
+    });
+    h+='</div>';
+  }
+  $('dr-body').innerHTML=h;
+  const inp=$('fp-q');if(inp&&q){inp.focus();inp.setSelectionRange(q.length,q.length);}
+}
+function pickVendor(v){PICK_V=v;renderFilStep();}
+function renderFilStep(){
+  $('dr-title').textContent=L.newFromFil+' · '+L.pickFil;
+  const list=(FILS||[]).filter(f=>(f.vendor||'—')===PICK_V).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  let h='<div class="ng-pick-head">'
+    +'<button type="button" class="quiet" onclick="renderVendorStep()">&#8592; '+L.back+'</button>'
+    +'<span class="pill">'+esc(PICK_V)+'</span></div><div class="ng-pick-grid">';
+  list.forEach((f,i)=>{
+    const col=(f.color||'3B82F6').replace('#','');
+    h+='<button type="button" class="ng-pick-btn" onclick="pickFil('+i+')">'
+      +'<i class="ng-sw" style="background:#'+esc(col)+'"></i>'
+      +'<div class="ng-pick-meta"><b>'+esc(f.name||'—')+'</b>'
+      +'<span>'+esc(f.material||'—')+(f.weight?(' · '+Math.round(f.weight)+' g'):'')+'</span></div></button>';
+  });
+  h+='</div>';
+  window._fpList=list;
+  $('dr-body').innerHTML=h;
+}
+function pickFil(idx){
+  const f=(window._fpList||[])[idx];if(!f)return;
+  PICK_F=f;
+  $('dr-title').textContent=L.newFromFil+' · '+L.pickConf;
+  const col=(f.color||'3B82F6').replace('#','');
+  const w=f.weight>0?Math.round(f.weight):1000;
+  const sw=f.spoolWeight>0?Math.round(f.spoolWeight):0;
+  const pr=f.price>0?f.price:'';
+  $('dr-body').innerHTML='<div class="ng-pick-head">'
+    +'<button type="button" class="quiet" onclick="renderFilStep()">&#8592; '+L.back+'</button></div>'
+    +'<div class="ng-sum"><i class="ng-sw" style="width:28px;height:28px;background:#'+esc(col)+'"></i>'
+    +'<div class="ng-pick-meta"><b>'+esc(f.vendor||'—')+' · '+esc(f.name||'—')+'</b>'
+    +'<span>'+esc(f.material||'—')+(f.id?' · #'+f.id:'')+'</span></div></div>'
+    +'<div class="grid" style="margin-bottom:14px">'
+    +'<div class="field"><label>'+L.initW+'</label><input type="number" id="cr-wt" min="1" value="'+w+'"></div>'
+    +'<div class="field"><label>'+L.tareW+' (g)</label><input type="number" id="cr-tare" min="0" value="'+sw+'"></div>'
+    +'<div class="field"><label>'+L.price+'</label><input type="number" id="cr-pr" min="0" step="0.01" value="'+esc(pr)+'" placeholder="0"></div></div>'
+    +'<button type="button" id="cr-go" onclick="doCreate()">'+L.create+'</button>';
 }
 function doTare(){post('/api/scale/tare','').then(r=>{flash('sc-msg',r.ok?L.tareOk:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);poll();});}
 function doSave(){post('/api/scale/save','').then(r=>{flash('sc-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);poll();});}
@@ -278,9 +365,16 @@ function doFull(){post('/api/scale/full','').then(r=>{flash('dr-msg',r.ok?WS.ok:
 function doUnlink(){post('/api/scale/unlink','').then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
 function doArchive(defFree){const cb=$('mi-free');const free=cb?cb.checked:(defFree!==false);post('/api/scale/archive',JSON.stringify({freeTag:free})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
 function doAssign(){const id=+$('as-id').value;if(!id){flash('dr-msg','Enter a valid Spool ID',true,3000);return;}post('/api/scale/assign',JSON.stringify({id:id})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
-function doCreate(){const fid=+$('cr-fid').value,wt=+$('cr-wt').value||1000;if(!fid){flash('dr-msg','Enter a Filament ID',true,3000);return;}post('/api/scale/create',JSON.stringify({filamentId:fid,initialWeight:wt})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
+function doCreate(){if(!PICK_F){flash('dr-msg',WS.err,true,3000);return;}const wt=+$('cr-wt').value||1000,sw=+$('cr-tare').value||0,pr=+$('cr-pr').value||0;const btn=$('cr-go');if(btn)btn.disabled=true;post('/api/scale/create',JSON.stringify({filamentId:PICK_F.id||0,templateSpoolId:PICK_F.tpl||0,initialWeight:wt,spoolWeight:sw,price:pr})).then(r=>{if(btn)btn.disabled=false;flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
 function render(d){
   D=d;const st=stateOf(d);
+  const bw=$('ng-be-warn');
+  if(d.backendConfigured&&!d.backendOk){
+    bw.style.display='flex';
+    $('ng-be-t').textContent=L.beDown+(d.backendName?(' ('+d.backendName+')'):'');
+    $('ng-be-s').textContent='— '+L.beDownSub;
+    $('ng-be-a').textContent=L.beOpen;
+  }else{bw.style.display='none';}
   const lc=$('ng-left'),sid=$('sp-id'),l1=$('sp-l1'),l2=$('sp-l2'),sub=$('sp-sub'),mat=$('sp-mat'),hint=$('sp-hint');
   if(st==='spool'){
     const s=d.spool,hex=(s.colorHex||'3B82F6').replace('#',''),fg=fgFor(hex);
@@ -441,6 +535,68 @@ static void routes(WebServer &srv) {
     srv.send(200, "application/json", "{\"ok\":true}");
   });
 
+  srv.on("/api/scale/filaments", HTTP_GET, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, label())) return;
+    if (!backendIsConfigured()) {
+      srv.send(503, "application/json", "{\"ok\":false,\"error\":\"Backend not configured\"}");
+      return;
+    }
+    JsonDocument filter;
+    filter[0]["id"] = true;
+    filter[0]["filament"]["id"] = true;
+    filter[0]["filament"]["name"] = true;
+    filter[0]["filament"]["material"] = true;
+    filter[0]["filament"]["color_hex"] = true;
+    filter[0]["filament"]["weight"] = true;
+    filter[0]["filament"]["spool_weight"] = true;
+    filter[0]["filament"]["price"] = true;
+    filter[0]["filament"]["vendor"]["name"] = true;
+
+    JsonDocument raw;
+    const int code = backendGetSpoolListJson(cfg_spoolman_base, true, raw, 8000, &filter);
+    if (code < 200 || code >= 300 || !raw.is<JsonArray>()) {
+      srv.send(502, "application/json", String("{\"ok\":false,\"error\":\"Backend HTTP ") + code + "\"}");
+      return;
+    }
+
+    JsonDocument out;
+    out["ok"] = true;
+    JsonArray items = out["items"].to<JsonArray>();
+    static const int MAX_FILS = 250;
+    int seenIds[MAX_FILS];
+    int seenCount = 0;
+    for (JsonObject sp : raw.as<JsonArray>()) {
+      if (seenCount >= MAX_FILS) break;
+      JsonObject fil = sp["filament"];
+      if (fil.isNull()) continue;
+      const int fid = fil["id"] | 0;
+      const int tpl = sp["id"] | 0;
+      if (fid > 0) {
+        bool dup = false;
+        for (int i = 0; i < seenCount; i++) {
+          if (seenIds[i] == fid) { dup = true; break; }
+        }
+        if (dup) continue;
+        seenIds[seenCount++] = fid;
+      } else {
+        seenIds[seenCount++] = -tpl;
+      }
+      JsonObject it = items.add<JsonObject>();
+      it["id"]          = fid;
+      it["tpl"]         = tpl;
+      it["vendor"]      = fil["vendor"]["name"] | "—";
+      it["name"]        = fil["name"] | "—";
+      it["material"]    = fil["material"] | "";
+      it["color"]       = fil["color_hex"] | "3B82F6";
+      it["weight"]      = fil["weight"] | 1000.0f;
+      it["spoolWeight"] = fil["spool_weight"] | 0.0f;
+      it["price"]       = fil["price"] | 0.0f;
+    }
+    String json;
+    serializeJson(out, json);
+    srv.send(200, "application/json", json);
+  });
+
   srv.on("/api/scale/create", HTTP_POST, [&srv]() {
     if (!webRequire(srv, GATE_CONFIG, label())) return;
     JsonDocument doc;
@@ -448,19 +604,28 @@ static void routes(WebServer &srv) {
       srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
       return;
     }
-    const int fid = doc["filamentId"] | 0;
-    const float initW = doc["initialWeight"] | 1000.0f;
-    if (fid <= 0) {
-      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid filament ID\"}");
+    const int fid    = doc["filamentId"] | 0;
+    const int tplId  = doc["templateSpoolId"] | 0;
+    const float initW  = doc["initialWeight"] | 1000.0f;
+    const float spoolW = doc["spoolWeight"] | 0.0f;
+    const float price  = doc["price"] | 0.0f;
+    if (fid <= 0 && tplId <= 0) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid filament\"}");
       return;
     }
     int newId = 0;
-    const float rem = scale_ready ? currentNetWeight() : initW;
-    const int code = backendCreateSpool(cfg_spoolman_base, 0, fid, initW, 0.0f, rem, &newId, 8000);
+    float rem = initW;
+    if (scale_ready) {
+      const float tare = spoolW > 0.0f ? spoolW : g_spool_offset_g;
+      rem = scale_weight_g - tare - bag_weight_g;
+      if (rem < 0.0f) rem = 0.0f;
+    }
+    const int code = backendCreateSpool(cfg_spoolman_base, tplId, fid, initW, spoolW, rem, &newId, 8000);
     if (code < 200 || code >= 300 || newId <= 0) {
       srv.send(502, "application/json", String("{\"ok\":false,\"error\":\"Create failed (HTTP ") + code + ")\"}");
       return;
     }
+    if (price > 0.0f) backendPatchSpoolPrice(newId, price, initW);
     const char *uid = activeTagUid();
     if (uid[0]) patchSpoolTag(newId, uid);
     querySpoolmanById(newId);
@@ -469,6 +634,6 @@ static void routes(WebServer &srv) {
 }
 
 const WebPage PAGE_SCALE_LIVE = {
-  "/scale", label, GATE_OPEN, nullptr,
+  "/", label, GATE_OPEN, nullptr,
   body, routes
 };

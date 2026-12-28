@@ -480,7 +480,7 @@ static String body() {
              htmlEsc(esp_ver), true);
   }
   if (update_available && gh_latest_version[0]) {
-    String upd = F("<a href='/ota' class='pill ok' style='text-decoration:none'>");
+    String upd = F("<a href='/ota' target='_top' class='pill ok' style='text-decoration:none'>");
     upd += g_lang == LANG_DE ? F("Update verf&uuml;gbar: ")
          : (g_lang == LANG_FR ? F("Mise &agrave; jour : ") : F("Update available: "));
     upd += htmlEsc(gh_latest_version);
@@ -614,6 +614,6 @@ static void routes(WebServer &srv) {
 
 extern const WebPage PAGE_STATUS;
 const WebPage PAGE_STATUS = {
-  "/", label, GATE_OPEN, nullptr,
+  "/status", label, GATE_OPEN, nullptr,
   body, routes
 };

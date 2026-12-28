@@ -222,21 +222,21 @@ static String body() {
            "border:1px solid var(--line);background:var(--surface-2);font-size:12.5px;line-height:1.5'>");
     if (g_lang == LANG_DE) {
       h += F("<b>Hinweis:</b> Das Flashen &uuml;ber das WebUI funktioniert nur bei direkter Verbindung &uuml;ber die IP-Adresse "
-             "(<a id='fw-ip-link' href='");
+             "(<a id='fw-ip-link' target='_top' href='");
       h += htmlEsc(ipUrl.c_str());
       h += F("' style='color:var(--accent);font-weight:600'>");
       h += htmlEsc(ipUrl.c_str());
       h += F("</a>).<br><b>Datei:</b> Bitte w&auml;hle <code>SpoolmanScale.bin</code> (nicht <code>*_factory.bin</code> &ndash; diese ist nur f&uuml;r USB-Flash).");
     } else if (g_lang == LANG_FR) {
       h += F("<b>Remarque :</b> La mise &agrave; jour via l'interface web fonctionne uniquement en connexion directe par adresse IP "
-             "(<a id='fw-ip-link' href='");
+             "(<a id='fw-ip-link' target='_top' href='");
       h += htmlEsc(ipUrl.c_str());
       h += F("' style='color:var(--accent);font-weight:600'>");
       h += htmlEsc(ipUrl.c_str());
       h += F("</a>).<br><b>Fichier :</b> S&eacute;lectionnez <code>SpoolmanScale.bin</code> (pas <code>*_factory.bin</code>, r&eacute;serv&eacute; au flash USB).");
     } else {
       h += F("<b>Note:</b> WebUI flashing only works when connected directly via IP address "
-             "(<a id='fw-ip-link' href='");
+             "(<a id='fw-ip-link' target='_top' href='");
       h += htmlEsc(ipUrl.c_str());
       h += F("' style='color:var(--accent);font-weight:600'>");
       h += htmlEsc(ipUrl.c_str());

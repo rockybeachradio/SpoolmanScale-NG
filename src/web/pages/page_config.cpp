@@ -200,6 +200,21 @@ static void sectionOpen(String &h, const char *key, int title, int sub) {
 
 static void sectionClose(String &h) { h += F("</div></details>"); }
 
+static void addEmbedSection(String &h, const char *id, const char *url,
+                            const char *title, const char *sub) {
+  h += F("<details class='sec' id='sec-");
+  h += id;
+  h += F("' data-sec='sec-");
+  h += id;
+  h += F("' data-embed='");
+  h += url;
+  h += F("'><summary><span><b>");
+  h += title;
+  h += F("</b><small>");
+  h += sub;
+  h += F("</small></span></summary><div class='sec-wrap'></div></details>");
+}
+
 static void addNameCard(String &h) {
   h += F("<div class='card wide'><h2>");
   h += T(STR_W_C_DEVNAME);
@@ -607,11 +622,24 @@ static void addScript(String &h) {
          // reload and a link from another page land in it. replaceState adds
          // no history entry: the back button leaves the page, as before.
          "const secs=document.querySelectorAll('details.sec');"
+         "function fitFrame(fr){try{const b=fr.contentDocument&&fr.contentDocument.body;"
+         "if(b&&b.scrollHeight>40)fr.style.height=(b.scrollHeight+8)+'px';}catch(e){}}"
+         "function ensureEmbed(d){const u=d.dataset.embed;if(!u)return;"
+         "const w=d.querySelector('.sec-wrap');if(!w||w.querySelector('iframe'))return;"
+         "const fr=document.createElement('iframe');fr.className='sec-frame';fr.src=u;"
+         "fr.addEventListener('load',()=>{fitFrame(fr);"
+         "try{if(window.ResizeObserver&&fr.contentDocument&&fr.contentDocument.body){"
+         "new ResizeObserver(()=>fitFrame(fr)).observe(fr.contentDocument.body);}}catch(e){}"
+         "setInterval(()=>{if(d.open)fitFrame(fr);},600);});"
+         "w.appendChild(fr);}"
          "secs.forEach(d=>{d.addEventListener('toggle',()=>{"
          "if(d.open){secs.forEach(o=>{if(o!==d)o.open=false;});"
+         "ensureEmbed(d);"
          "history.replaceState(null,'','#'+d.dataset.sec);}"
          "else if(location.hash==='#'+d.dataset.sec)history.replaceState(null,'',location.pathname);});});"
-         "function openHash(){secs.forEach(d=>{if(location.hash==='#'+d.dataset.sec)d.open=true;});}"
+         "function openHash(){let h=location.hash.replace(/^#/,'');"
+         "if(h==='ota')h='sec-firmware';else if(h==='status'||h==='backend'||h==='logs'||h==='firmware')h='sec-'+h;"
+         "secs.forEach(d=>{if(h&&d.dataset.sec===h){d.open=true;ensureEmbed(d);setTimeout(()=>d.scrollIntoView({behavior:'smooth',block:'start'}),80);}});}"
          // A link inside the page (#system from the wake switch's lock) opens
          // its section as a reload does.
          "openHash();window.addEventListener('hashchange',openHash);"
@@ -659,6 +687,16 @@ static String body() {
   // once rather than grown by doubling, which copies the page each time.
   h.reserve(32768);
   h += F("<div class='secs'>");
+  addEmbedSection(h, "status", "/status?embed=1", T(STR_W_NAV_STATUS),
+                  g_lang == LANG_DE ? "Netzwerk, IP, Speicher, Firmware-Status"
+                  : g_lang == LANG_FR ? "Réseau, IP, stockage, état du firmware"
+                                      : "Network, IP, storage, firmware status");
+  if (webGateOpen(GATE_CONFIG)) {
+    addEmbedSection(h, "backend", "/backend?embed=1", T(STR_W_NAV_BACKEND),
+                    g_lang == LANG_DE ? "Spoolman / FilaMan / BamBuddy Verbindung & Einstellungen"
+                    : g_lang == LANG_FR ? "Connexion et paramètres Spoolman / FilaMan / BamBuddy"
+                                        : "Spoolman / FilaMan / BamBuddy connection & settings");
+  }
   sectionOpen(h, "connection", STR_TILE_CONNECTION, STR_W_SEC_CONN_SUB);
   h += configWifiCard();
   addNameCard(h);
@@ -681,7 +719,18 @@ static String body() {
   nfcResetCard(h);
   configBackupCard(h);
   sectionClose(h);
+  if (webGateOpen(GATE_MAINT)) {
+    addEmbedSection(h, "logs", "/logs?embed=1", T(STR_W_NAV_LOGS),
+                    g_lang == LANG_DE ? "Live-Protokoll, Filter & Download"
+                    : g_lang == LANG_FR ? "Journal en direct, filtres et téléchargement"
+                                        : "Live logs, filtering & download");
+    addEmbedSection(h, "firmware", "/ota?embed=1", T(STR_W_NAV_FIRMWARE),
+                    g_lang == LANG_DE ? "GitHub-OTA-Update & Datei-Upload (SpoolmanScale.bin)"
+                    : g_lang == LANG_FR ? "Mise à jour OTA GitHub et téléversement (SpoolmanScale.bin)"
+                                        : "GitHub OTA update & file upload (SpoolmanScale.bin)");
+  }
   h += F("</div>");
+  h += webShellLinks();
   h += webShellRestartUi();
   addScript(h);
   tagOptsScript(h);

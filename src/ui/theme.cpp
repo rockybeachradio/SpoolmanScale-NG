@@ -146,14 +146,16 @@ static void applyPalette(UiThemeId id) {
 }
 
 void uiThemeApplySlimMode(bool slim) {
+  const UiThemeCustom own = uiThemeCustomStored();
+  const UiThemeId resolved = uiThemeResolve(uiThemeStored(), own.follow);
   if (slim) {
     for (size_t i = 0; i < PALETTE_SIZE; i++) *PALETTE_VARS[i] = SLIM_PALETTE[i];
     UI_SHADE_PRESSED = SHADE_PRESSED_STEP;
     UI_SHADE_BORDER  = SHADE_BORDER_STEP;
+    s_active = resolved;
     s_slim_active = true;
   } else {
-    const UiThemeCustom own = uiThemeCustomStored();
-    applyPalette(uiThemeResolve(uiThemeStored(), own.follow));
+    applyPalette(resolved);
     uiThemeApplyCustom(own);
     s_slim_active = false;
   }
@@ -189,8 +191,8 @@ uint32_t uiChevronColor(uint32_t detail_col) { return s_slim_active ? 0xb0b8c8u 
 uint32_t uiThemeGeneration() { return s_theme_gen; }
 
 UiThemeId uiThemeStored() {
-  uint8_t stored = prefsGetUChar(THEME_PREF_KEY, UI_THEME_DARK);
-  return stored < UI_THEME_COUNT ? (UiThemeId)stored : UI_THEME_DARK;
+  uint8_t stored = prefsGetUChar(THEME_PREF_KEY, UI_THEME_NG_DARK);
+  return stored < UI_THEME_COUNT ? (UiThemeId)stored : UI_THEME_NG_DARK;
 }
 
 bool uiThemeStore(UiThemeId id) {

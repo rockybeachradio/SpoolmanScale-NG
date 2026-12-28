@@ -289,9 +289,7 @@ String webShellJsStrings() {
 }
 
 String webShellFoot() {
-  String f = webShellLinks();
-  f += F("</div></body></html>");     // closes .wrap
-  return f;
+  return F("</div></body></html>");     // closes .wrap (GitHub link lives in Settings)
 }
 
 // Restart overlay. The device is unreachable while it boots, so the page has
@@ -353,7 +351,7 @@ String webShellRestartUi() {
          // beat before the first poll or we reload against the dying instance.
          "if(t<2)return;"
          "try{const r=await fetch('/status.json',{cache:'no-store'});"
-         "if(r.ok){clearInterval(iv);location.reload()}}catch(e){}"
+         "if(r.ok){clearInterval(iv);(window.top||window).location.reload()}}catch(e){}"
          "},1000);}"
          "</script>");
   return h;

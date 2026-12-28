@@ -82,6 +82,15 @@ static const char THEME_CSS[] PROGMEM =
     ".tm-pop .tm-btns{padding:0}"
     ".tm-no{background:var(--BAD_BG);border-color:var(--BAD_BG_PRESSED)!important;color:var(--BAD_TEXT)}"
     ".tm-ok{background:var(--OK_BG);border-color:var(--OK_BG_PRESSED)!important;color:var(--OK_TEXT)}"
+    ".tm-ng{display:flex;flex-direction:column;padding:2cqw;gap:1.8cqw;background:#000}"
+    ".tm-ng-top{display:flex;justify-content:space-between;align-items:center;font-size:.68em;color:#8b92a0}"
+    ".tm-ng-grid{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:2cqw}"
+    ".tm-ng-l{background:#2d7ec9;color:#fff;border-radius:2.2cqw;padding:2.2cqw;display:flex;flex-direction:column;justify-content:space-between}"
+    ".tm-ng-r{background:#181b22;border:1px solid #2a2f3a;border-radius:2.2cqw;padding:2.2cqw;display:flex;flex-direction:column;justify-content:space-between}"
+    ".tm-ng-w{font-size:2em;font-weight:700;color:#f3f4f6;line-height:1}"
+    ".tm-ng-bar{height:1.4cqw;border-radius:999px;background:#222630;overflow:hidden}"
+    ".tm-ng-bar i{display:block;width:68%;height:100%;background:#3b82f6;border-radius:999px}"
+    ".tm-ng-save{background:#22c55e;color:#052e16;font-weight:700;text-align:center;border-radius:999px;padding:1cqw 0;font-size:.75em}"
     // Own colours: rows of swatch chips, two sliders and a preview pair.
     ".clbl{color:var(--ink)}"
     ".csec{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-bottom:1px solid var(--line-soft)}"
@@ -299,7 +308,11 @@ static String body() {
          // of its own, every word is one the scale shows.
          "function esc(s){return String(s).replace(/[&<>]/g,function(c){"
          "return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}"
-         "function mockMain(){return '<div class=\"tm\"><div class=\"tm-hdr\">"
+         "function mockNgMain(){return '<div class=\"tm tm-ng\"><div class=\"tm-ng-top\"><span>SpoolmanScale</span><span>14:30</span><span style=\"color:#22c55e\">&#9679;</span></div>"
+         "<div class=\"tm-ng-grid\"><div class=\"tm-ng-l\"><div style=\"font-size:.65em;opacity:.85\">PLA · #42</div><div><b>Bambu Lab</b><div style=\"font-size:.82em;opacity:.92\">Matte Blue</div></div><div style=\"font-size:.62em;opacity:.8\">NFC</div></div>"
+         "<div class=\"tm-ng-r\"><div style=\"font-size:.62em;color:#8b92a0;letter-spacing:.06em\">NET WEIGHT</div><div class=\"tm-ng-w\">684<span style=\"font-size:.45em;color:#8b92a0\"> g</span></div>"
+         "<div class=\"tm-ng-bar\"><i></i></div><div class=\"tm-ng-save\">'+esc(TT.weight)+'</div></div></div></div>';}"
+         "function mockMain(id){if(id==='ng_dark')return mockNgMain();return '<div class=\"tm\"><div class=\"tm-hdr\">"
          "<span>SpoolmanScale</span><span class=\"tm-chip\">NFC</span></div>"
          "<div class=\"tm-st\">&#9679; '+esc(TT.tag)+'</div>"
          "<div class=\"tm-row\"><i class=\"tm-sw\"></i>"
@@ -324,7 +337,7 @@ static String body() {
          // The chosen palette and the own colours over it. CS is what the
          // controls say, CS0 what is stored: Apply is live only in between.
          "var sel=null,stored=null,BASE={},BACKEND='',CS0='',WEBK=['dark','light'],"
-         "CS={accent:null,tone:-1,strength:50,follow:false},DARK={dark:1,spoolman_dark:1,filaman_dark:1,bambuddy_dark:1,spooly_dark:1};"
+         "CS={accent:null,tone:-1,strength:50,follow:false},DARK={ng_dark:1,dark:1,spoolman_dark:1,filaman_dark:1,bambuddy_dark:1,spooly_dark:1};"
          "var ACC=[['ff9442','orange'],['ff5fa2','pink'],['2563eb','blue'],['8b5cf6','violet'],['e0b100','yellow'],['0e7490','petrol'],['e5484d','red']];"
          // Accent and ground in pairs: the accent, the colour the pair was
          // named after for the ground (shown in the chip only, the scale takes
@@ -363,7 +376,7 @@ static String body() {
          "$('acchint').textContent=cr<4.5?TT.adj:'';"
          "$('hsw').style.setProperty('--c','hsl('+$('huerange').value+',45%,50%)');"
          "$('strrange').value=CS.strength;$('strlbl').textContent=CS.strength+'%';$('follow').checked=CS.follow;"
-         "var v=$('cprev');v.textContent='';[mockMain(),mockSettings()].forEach(function(m){"
+         "var v=$('cprev');v.textContent='';[mockMain(id),mockSettings()].forEach(function(m){"
          "var c=document.createElement('div');c.className='tcard';c.innerHTML=m;paint(c.querySelector('.tm'),p);v.appendChild(c);});"
          "var dirty=key()!==CS0;$('tapply').disabled=!dirty;$('tbar').classList.toggle('dirty',dirty);}"
          "function pick(id){sel=id;document.querySelectorAll('.tcard[data-id]').forEach(function(c){"
@@ -376,7 +389,7 @@ static String body() {
          "c.dataset.id=th.id;"
          "c.innerHTML='<span class=\"thead\">'+esc(TT.names[th.id]||th.id)+"
          "(th.id===d.active?'<span class=\"pill ok\">'+esc(TT.active)+'</span>':'')+'</span>'"
-         "+mockMain()+mockSettings();"
+         "+mockMain(th.id)+mockSettings();"
          "c.querySelectorAll('.tm').forEach(function(m){paint(m,th.c);});"
          "c.addEventListener('click',function(){pick(th.id);});g.appendChild(c);});"
          "if(CS.accent)$('accpick').value='#'+CS.accent;if(CS.tone>=0)$('huerange').value=CS.tone;"
@@ -448,17 +461,26 @@ static void routes(WebServer &srv) {
     json += F("\",\"stored\":\"");
     json += uiThemeKey(uiThemeStored());
     json += F("\",\"themes\":[");
+    static const UiThemeId THEME_ORDER[UI_THEME_COUNT] = {
+      UI_THEME_NG_DARK,
+      UI_THEME_DARK, UI_THEME_LIGHT,
+      UI_THEME_SPOOLMAN_DARK, UI_THEME_SPOOLMAN_LIGHT,
+      UI_THEME_FILAMAN_DARK,  UI_THEME_FILAMAN_LIGHT,
+      UI_THEME_BAMBUDDY_DARK, UI_THEME_BAMBUDDY_LIGHT,
+      UI_THEME_SPOOLY_DARK,   UI_THEME_SPOOLY_LIGHT,
+    };
     char hex[8];
-    for (uint8_t t = 0; t < UI_THEME_COUNT; t++) {
-      if (t) json += ',';
+    for (uint8_t idx = 0; idx < UI_THEME_COUNT; idx++) {
+      const UiThemeId tid = THEME_ORDER[idx];
+      if (idx) json += ',';
       json += F("{\"id\":\"");
-      json += uiThemeKey((UiThemeId)t);
+      json += uiThemeKey(tid);
       json += F("\",\"c\":{");
       for (size_t i = 0; i < uiPaletteCount(); i++) {
         if (i) json += ',';
         json += '"';
         json += uiPaletteName(i);
-        snprintf(hex, sizeof(hex), "%06lx", (unsigned long)uiPaletteValue((UiThemeId)t, i));
+        snprintf(hex, sizeof(hex), "%06lx", (unsigned long)uiPaletteValue(tid, i));
         json += F("\":\"");
         json += hex;
         json += '"';
