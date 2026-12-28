@@ -303,7 +303,7 @@ static void initSwitchStyles() {
   // Off: a quiet grey pill. On: the accent. The knob stays white either way.
   lv_style_init(&s_sw_main);
   // OFF track: a clearly lighter slate in Slim, so it stands out from the dark row.
-  lv_style_set_bg_color(&s_sw_main, lv_color_hex(uiThemeSlimActive() ? 0x4b5563 : UI_COL_LINE));
+  lv_style_set_bg_color(&s_sw_main, lv_color_hex(uiThemeSlimActive() ? UI_COL_SWITCH_OFF : UI_COL_LINE));
   lv_style_set_bg_opa(&s_sw_main, LV_OPA_COVER);
   lv_style_set_radius(&s_sw_main, LV_RADIUS_CIRCLE);
   lv_style_set_border_width(&s_sw_main, 0);
@@ -465,7 +465,7 @@ void uiStyleSlimSlider(lv_obj_t *sl, bool top_anchored) {
   lv_obj_set_style_pad_all(sl, (SLIM_SL_KNOB_D - SLIM_SL_TRACK_H) / 2, LV_PART_KNOB);
   lv_obj_set_style_radius(sl, LV_RADIUS_CIRCLE, LV_PART_KNOB);
   lv_obj_set_style_border_width(sl, SLIM_SL_RING, LV_PART_KNOB);
-  lv_obj_set_style_border_color(sl, lv_color_hex(0x0b0d12), LV_PART_KNOB);
+  lv_obj_set_style_border_color(sl, lv_color_hex(UI_COL_SLIDER_RING), LV_PART_KNOB);
   lv_obj_set_style_border_opa(sl, LV_OPA_COVER, LV_PART_KNOB);
 }
 

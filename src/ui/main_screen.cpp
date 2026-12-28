@@ -990,28 +990,31 @@ bool slimVisible() {
   return s_slim_root && !lv_obj_has_flag(s_slim_root, LV_OBJ_FLAG_HIDDEN);
 }
 
-// Palette matching the approved dark two-card layout
-constexpr uint32_t COL_BG          = 0x000000;
-constexpr uint32_t COL_CARD        = 0x181b22;
-constexpr uint32_t COL_CARD_PRESS  = 0x222630;
-constexpr uint32_t COL_LINE        = 0x2a2f3a;
-constexpr uint32_t COL_TEXT        = 0xf3f4f6;
-constexpr uint32_t COL_MUTED       = 0x8b92a0;
-constexpr uint32_t COL_OK          = 0x22c55e;
-constexpr uint32_t COL_OK_PRESS    = 0x16a34a;
-constexpr uint32_t COL_ERR         = 0xef4444;
-constexpr uint32_t COL_ERR_BG      = 0x3b1618;
-constexpr uint32_t COL_ERR_TEXT    = 0xf87171;
-constexpr uint32_t COL_WARN        = 0xf59e0b;
-constexpr uint32_t COL_WARN_BG     = 0x3a2a0e;
-constexpr uint32_t COL_WARN_PRESS  = 0x6b4a14;
-constexpr uint32_t COL_WARN_TEXT   = 0xffc266;
-constexpr uint32_t COL_PILL_BLUE   = 0x172a4d;
-constexpr uint32_t COL_PILL_BLUE_T = 0x93c5fd;
-constexpr uint32_t COL_PILL_AMB    = 0x4a3410;
-constexpr uint32_t COL_PILL_AMB_T  = 0xffc266;
-constexpr uint32_t COL_ACCENT      = 0x3b82f6;
-constexpr uint32_t COL_ID_PILL     = 0x1a1d24;
+// Palette of the two-card NG layout. Every colour is the running theme's
+// palette variable, so the NG layout follows the chosen theme. NG Dark holds
+// the NG colours (pure black ground, graphite cards, blue and green), so with
+// NG Dark the screen looks exactly as it always did. Only the text drawn on a
+// spool's own colour (COL_INK_*, COL_SUB_*) and the ID pill on it stay fixed.
+#define COL_BG          UI_COL_GROUND
+#define COL_CARD        UI_COL_SURFACE
+#define COL_CARD_PRESS  UI_COL_ROW
+#define COL_LINE        UI_COL_LINE
+#define COL_TEXT        UI_COL_INK
+#define COL_MUTED       UI_COL_INK_SOFT
+#define COL_OK          UI_COL_GOOD
+#define COL_ERR         UI_COL_BAD
+#define COL_ERR_BG      UI_COL_BAD_BG
+#define COL_ERR_TEXT    UI_COL_BAD_TEXT
+#define COL_WARN        UI_COL_WARN
+#define COL_WARN_BG     UI_COL_NG_WARN_BG
+#define COL_WARN_PRESS  UI_COL_NG_WARN_BG_PRESSED
+#define COL_WARN_TEXT   UI_COL_NG_WARN_TEXT
+#define COL_PILL_BLUE   UI_COL_CHIP
+#define COL_PILL_BLUE_T UI_COL_ALT_TEXT
+#define COL_PILL_AMB    UI_COL_NG_AMB_PILL
+#define COL_PILL_AMB_T  UI_COL_NG_WARN_TEXT
+#define COL_ACCENT      UI_COL_ACCENT
+constexpr uint32_t COL_ID_PILL     = 0x1a1d24;   // the ID pill on the spool's own colour
 constexpr uint32_t COL_INK_DARK    = 0x111418;
 constexpr uint32_t COL_SUB_DARK    = 0x3d4652;
 constexpr uint32_t COL_INK_LIGHT   = 0xffffff;
@@ -1096,7 +1099,7 @@ lv_obj_t *s_lbl_save         = nullptr;   // text on that strip: "Save weight", 
 unsigned long s_saved_until  = 0;         // millis() end of the "Saved" confirmation, 0 = none
 bool          s_saved_shown  = false;
 constexpr unsigned long SAVED_FEEDBACK_MS = 1500;
-constexpr uint32_t COL_OK_CALM = 0x16803c;   // the strip's green, a shade calmer while it confirms
+#define COL_OK_CALM UI_COL_NG_OK_CALM   // the strip's green, a shade calmer while it confirms
 
 // Cached state to avoid unnecessary LVGL repaints
 CardUiState   s_cur_state        = UI_ST_NONE;
@@ -1369,7 +1372,7 @@ void applyCardChrome(CardUiState st) {
       lv_obj_clear_flag(s_card_right,   LV_OBJ_FLAG_CLICKABLE);
 
       lv_obj_set_style_bg_color(s_card_left, lv_color_hex(COL_CARD), 0);
-      lv_obj_set_style_bg_color(s_card_left, lv_color_hex(0x2a241a), LV_STATE_PRESSED);
+      lv_obj_set_style_bg_color(s_card_left, lv_color_hex(UI_COL_NG_WARN_PRESS_CARD), LV_STATE_PRESSED);
       lv_obj_set_style_border_color(s_card_left, lv_color_hex(COL_WARN), 0);
       lv_obj_set_style_border_width(s_card_left, 2, 0);
 
@@ -1426,11 +1429,11 @@ void applySavedFeedback(bool in_state3, bool force) {
     snprintf(buf, sizeof(buf), LV_SYMBOL_OK "  %s", T(STR_W_SAVED));
     lv_label_set_text(s_lbl_save, buf);
     lv_obj_set_style_bg_color(s_strip_save, lv_color_hex(COL_OK_CALM), 0);
-    lv_obj_set_style_text_color(s_lbl_save, lv_color_hex(COL_INK_LIGHT), 0);
+    lv_obj_set_style_text_color(s_lbl_save, lv_color_hex(UI_COL_NG_ON_CALM), 0);
   } else {
     lv_label_set_text(s_lbl_save, T(STR_SLIM_SAVE_WEIGHT));
     lv_obj_set_style_bg_color(s_strip_save, lv_color_hex(COL_OK), 0);
-    lv_obj_set_style_text_color(s_lbl_save, lv_color_hex(COL_INK_DARK), 0);
+    lv_obj_set_style_text_color(s_lbl_save, lv_color_hex(UI_COL_NG_ON_OK), 0);
   }
   lv_obj_center(s_lbl_save);
 }
@@ -1885,7 +1888,7 @@ void buildLeftCardViews() {
                                     &lv_font_montserrat_ext_12, COL_PILL_AMB_T);
   lv_obj_center(l_pill_unk);
 
-  s_lbl_unk_uid = makeLabel(s_left_unknown, "", &lv_font_montserrat_ext_12, 0x6b7280);
+  s_lbl_unk_uid = makeLabel(s_left_unknown, "", &lv_font_montserrat_ext_12, UI_COL_ID_TEXT);
   lv_obj_set_width(s_lbl_unk_uid, CARD_W - 20);
   lv_obj_set_style_text_align(s_lbl_unk_uid, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_long_mode(s_lbl_unk_uid, LV_LABEL_LONG_DOT);
@@ -2025,7 +2028,7 @@ void buildRightCardViews() {
   lv_obj_clear_flag(s_strip_save, LV_OBJ_FLAG_SCROLLABLE);
 
   lv_obj_t *l_save = makeTLabel(s_strip_save, STR_SLIM_SAVE_WEIGHT,
-                                &lv_font_montserrat_ext_14, COL_INK_DARK);
+                                &lv_font_montserrat_ext_14, UI_COL_NG_ON_OK);
   lv_obj_set_width(l_save, BAR_W - 8);
   lv_obj_set_style_text_align(l_save, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_center(l_save);
@@ -2137,7 +2140,7 @@ static void buildSlimLayer() {
 
   // Clock, centred in the header on the gear's centre line. Hidden until
   // applySlimClock() has a valid time.
-  s_lbl_clock = makeLabel(hdr, "", &lv_font_montserrat_ext_18, 0xC8D0DC);
+  s_lbl_clock = makeLabel(hdr, "", &lv_font_montserrat_ext_18, UI_COL_NG_CLOCK);
   lv_obj_align(s_lbl_clock, LV_ALIGN_CENTER, 0, 2);
   lv_obj_add_flag(s_lbl_clock, LV_OBJ_FLAG_HIDDEN);
 

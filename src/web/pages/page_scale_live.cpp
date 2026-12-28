@@ -88,24 +88,24 @@ static String body() {
   String h;
   h.reserve(16000);
   h += F("<style>"
-         ".ng-stage{background:#000;border:1px solid #2A2F3A;border-radius:18px;padding:16px;"
+         ".ng-stage{background:var(--ground);border:1px solid var(--line);border-radius:18px;padding:16px;"
          "box-shadow:0 12px 32px rgba(0,0,0,.45)}"
          ".ng-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:stretch}"
          "@media(max-width:740px){.ng-grid{grid-template-columns:1fr}}"
          ".ng-card{border-radius:14px;padding:20px 22px;min-height:270px;display:flex;flex-direction:column;"
-         "justify-content:space-between;background:#181B22;border:1px solid #2A2F3A;color:#F3F4F6;"
+         "justify-content:space-between;background:var(--surface);border:1px solid var(--line);color:var(--ink);"
          "cursor:pointer;transition:border-color .15s,transform .1s;user-select:none}"
-         ".ng-card:hover{border-color:#3B82F6}"
-         ".ng-card.sel{border-color:#3B82F6;box-shadow:0 0 0 2px rgba(59,130,246,.35)}"
+         ".ng-card:hover{border-color:var(--accent)}"
+         ".ng-card.sel{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent)}"
          ".ng-top{display:flex;align-items:center;justify-content:space-between;gap:8px}"
-         ".ng-kick{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#8B92A0}"
+         ".ng-kick{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft)}"
          ".ng-stab{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;"
-         "font-size:11.5px;font-weight:600;background:#222630;border:1px solid #2A2F3A;color:#8B92A0}"
-         ".ng-stab i{width:7px;height:7px;border-radius:50%;display:inline-block;background:#8B92A0}"
-         ".ng-stab.ok{color:#22C55E;border-color:rgba(34,197,94,.35);background:rgba(34,197,94,.12)}"
-         ".ng-stab.ok i{background:#22C55E}"
-         ".ng-stab.mv{color:#F59E0B;border-color:rgba(245,158,11,.35);background:rgba(245,158,11,.12)}"
-         ".ng-stab.mv i{background:#F59E0B}"
+         "font-size:11.5px;font-weight:600;background:var(--surface-2);border:1px solid var(--line);color:var(--ink-soft)}"
+         ".ng-stab i{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--ink-soft)}"
+         ".ng-stab.ok{color:var(--good);border-color:color-mix(in srgb,var(--good) 35%,transparent);background:color-mix(in srgb,var(--good) 12%,transparent)}"
+         ".ng-stab.ok i{background:var(--good)}"
+         ".ng-stab.mv{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,transparent);background:color-mix(in srgb,var(--warn) 12%,transparent)}"
+         ".ng-stab.mv i{background:var(--warn)}"
          ".ng-sp-main{margin:auto 0;display:flex;flex-direction:column;gap:4px}"
          ".ng-sp-line{font-size:22px;font-weight:700;line-height:1.22}"
          ".ng-sp-sub{font-size:14.5px;opacity:.88;margin-top:4px}"
@@ -113,18 +113,18 @@ static String body() {
          ".ng-pill{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;"
          "font-size:12px;font-weight:600;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.18)}"
          ".ng-tap{font-size:12px;opacity:.75}"
-         ".ng-wt-val{font-size:54px;font-weight:700;line-height:1.02;letter-spacing:-.02em;margin:14px 0 6px;color:#F3F4F6}"
-         ".ng-wt-val small{font-size:22px;font-weight:500;color:#8B92A0;margin-left:5px}"
-         ".ng-bar{height:10px;border-radius:999px;background:#222630;overflow:hidden;margin:14px 0 8px}"
-         ".ng-bar i{display:block;height:100%;width:0;background:#3B82F6;border-radius:999px;transition:width .25s}"
-         ".ng-pct{font-size:20px;font-weight:600;color:#F3F4F6;margin-bottom:14px}"
+         ".ng-wt-val{font-size:54px;font-weight:700;line-height:1.02;letter-spacing:-.02em;margin:14px 0 6px;color:var(--ink)}"
+         ".ng-wt-val small{font-size:22px;font-weight:500;color:var(--ink-soft);margin-left:5px}"
+         ".ng-bar{height:10px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin:14px 0 8px}"
+         ".ng-bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .25s}"
+         ".ng-pct{font-size:20px;font-weight:600;color:var(--ink);margin-bottom:14px}"
          ".ng-save{width:100%;padding:12px 16px;border-radius:999px;font-size:15px;font-weight:700;"
-         "background:#22C55E;border:1px solid #22C55E;color:#052e16;cursor:pointer}"
+         "background:var(--good);border:1px solid var(--good);color:#052e16;cursor:pointer}"
          ".ng-save:hover:not(:disabled){filter:brightness(1.06)}"
          ".ng-save:disabled{opacity:.4;cursor:not-allowed}"
          // No spool recognised: the pill is the display's hint ("Tap to Tare"),
          // tapping the card tares. Muted text like the display hint, not faded.
-         ".ng-save.hint{background:#222630;border-color:#2A2F3A;color:#8B92A0;opacity:1;cursor:pointer;font-weight:600;pointer-events:none}"
+         ".ng-save.hint{background:var(--surface-2);border-color:var(--line);color:var(--ink-soft);opacity:1;cursor:pointer;font-weight:600;pointer-events:none}"
          // .ng-fb is the third child of the two-column .ng-grid, so it must span both columns.
          ".ng-fb{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}"
          ".ng-fb .msg{grid-column:2;display:block;text-align:right;padding-right:6px}"
@@ -136,14 +136,14 @@ static String body() {
          ".ng-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:14px}"
          ".ng-mbtn{text-align:left;padding:12px 14px;border-radius:12px;background:var(--surface-2);"
          "border:1px solid var(--line);color:var(--ink);cursor:pointer;display:flex;flex-direction:column;gap:3px}"
-         ".ng-mbtn:hover{border-color:#3B82F6}"
+         ".ng-mbtn:hover{border-color:var(--accent)}"
          ".ng-mbtn b{font-size:14px}.ng-mbtn span{font-size:12px;color:var(--ink-soft)}"
          ".ng-inline{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}"
          ".ng-banner{display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"
          "padding:12px 16px;margin-bottom:14px;border-radius:14px;"
          "background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.45);color:#fca5a5;font-size:13.5px}"
          ".ng-banner b{color:#fef2f2}"
-         ".ng-banner a{color:#ffffff;background:rgba(239,68,68,.28);border:1px solid rgba(239,68,68,.55);"
+         ".ng-banner a{color:#ffffff;background:color-mix(in srgb,var(--bad) 28%,transparent);border:1px solid color-mix(in srgb,var(--bad) 55%,transparent);"
          "padding:6px 12px;border-radius:9px;text-decoration:none;font-weight:600;font-size:12.5px;white-space:nowrap}"
          ".ng-pick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}"
          ".ng-pick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:8px;max-height:320px;overflow-y:auto;padding-right:2px}"
@@ -156,6 +156,13 @@ static String body() {
          ".ng-pick-meta span{font-size:11.5px;color:var(--ink-soft)}"
          ".ng-sum{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;"
          "background:var(--surface-2);border:1px solid var(--line);margin-bottom:14px}"
+         // The save pill's label: dark on NG Dark's bright green (unchanged), light on
+         // the darker greens of the light themes.
+         ":root[data-theme=light] .ng-save:not(.hint),:root[data-theme$=_light] .ng-save:not(.hint){color:#ffffff}"
+         // The backend banner's pale red and near-white text is made for dark
+         // grounds; on the light themes it takes the theme's red and ink.
+         ":root[data-theme=light] .ng-banner,:root[data-theme$=_light] .ng-banner{color:var(--bad)}"
+         ":root[data-theme=light] .ng-banner b,:root[data-theme$=_light] .ng-banner b,:root[data-theme=light] .ng-banner a,:root[data-theme$=_light] .ng-banner a{color:var(--ink)}"
          "</style>");
 
   // 1:1 NG 2-Card Display Stage
@@ -393,8 +400,8 @@ function render(d){
     sub.textContent=s.location||'';mat.style.display='inline-flex';mat.textContent=s.material||'—';
     hint.textContent=L.tapInfo;
   }else{
-    lc.style.background='#181B22';lc.style.color='#F3F4F6';lc.style.borderColor='#2A2F3A';
-    $('sp-kick').style.color='#8B92A0';sid.style.display='none';l2.style.display='none';mat.style.display='none';
+    lc.style.background='var(--surface)';lc.style.color='var(--ink)';lc.style.borderColor='var(--line)';
+    $('sp-kick').style.color='';sid.style.display='none';l2.style.display='none';mat.style.display='none';
     if(st==='unknown_tag'){l1.textContent=L.unkTag;sub.textContent='UID: '+(d.tagUid||'—');hint.textContent=L.tapNew;}
     else if(st==='no_tag'){l1.textContent=L.noTag;sub.textContent=L.noTagSub;hint.textContent=L.tapId;}
     else{l1.textContent=L.noSpool;sub.textContent=L.placeSpool;hint.textContent='';}

@@ -98,12 +98,6 @@ static const uint32_t PALETTES[UI_THEME_COUNT][PALETTE_SIZE] = {
   },
 };
 
-static const uint32_t SLIM_PALETTE[PALETTE_SIZE] = {
-#define UI_COLOUR(name, dark, light, sm_dark, sm_light, fm_dark, fm_light, bb_dark, bb_light, sy_dark, sy_light, slim) slim,
-#include "ui/theme_palette.h"
-#undef UI_COLOUR
-};
-
 static bool     s_slim_active = false;
 static uint32_t s_theme_gen   = 1;
 
@@ -148,17 +142,13 @@ static void applyPalette(UiThemeId id) {
 void uiThemeApplySlimMode(bool slim) {
   const UiThemeCustom own = uiThemeCustomStored();
   const UiThemeId resolved = uiThemeResolve(uiThemeStored(), own.follow);
-  if (slim) {
-    for (size_t i = 0; i < PALETTE_SIZE; i++) *PALETTE_VARS[i] = SLIM_PALETTE[i];
-    UI_SHADE_PRESSED = SHADE_PRESSED_STEP;
-    UI_SHADE_BORDER  = SHADE_BORDER_STEP;
-    s_active = resolved;
-    s_slim_active = true;
-  } else {
-    applyPalette(resolved);
-    uiThemeApplyCustom(own);
-    s_slim_active = false;
-  }
+  // Both layouts draw in the chosen (resolved) theme's palette, own colours
+  // included. The NG layout used to force the fixed NG palette; that palette
+  // is the NG Dark theme now, so NG Dark looks exactly as before and every
+  // other theme reaches the NG layout too.
+  applyPalette(resolved);
+  uiThemeApplyCustom(own);
+  s_slim_active = slim;
   s_theme_gen++;
 
   // LVGL builds its default theme when the display driver registers, from
@@ -174,19 +164,18 @@ void uiThemeApplySlimMode(bool slim) {
 }
 
 void uiThemeBegin() {
-  // After backendLoadSettings() and loadPrefs(): Slim mode forces the
-  // Neutral Graphite (pure black ground) palette across the whole UI;
-  // Detail mode uses the stored/backend original palette.
+  // After backendLoadSettings() and loadPrefs(): both layouts use the
+  // stored/backend palette; the layout only decides shapes (NG or Detail).
   uiThemeApplySlimMode(mainScreenSlim());
 }
 
 UiThemeId uiThemeActive() { return s_active; }
 
-bool uiThemeIsDark() { return s_slim_active ? true : THEMES[s_active].dark; }
+bool uiThemeIsDark() { return THEMES[s_active].dark; }
 
 bool uiThemeSlimActive() { return s_slim_active; }
 
-uint32_t uiChevronColor(uint32_t detail_col) { return s_slim_active ? 0xb0b8c8u : detail_col; }
+uint32_t uiChevronColor(uint32_t detail_col) { return s_slim_active ? UI_COL_CHEVRON : detail_col; }
 
 uint32_t uiThemeGeneration() { return s_theme_gen; }
 

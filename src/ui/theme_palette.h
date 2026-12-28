@@ -148,6 +148,24 @@ UI_COLOUR(DISCORD_INK,           0x8090ff, 0x3b60d2, 0x8090ff, 0x3b60d2, 0x8090f
 UI_COLOUR(MAKERWORLD_BG,         0x1a0a18, 0xf2e6f2, 0x1a0a18, 0xf2e6f2, 0x1a0a18, 0xf2e6f2, 0x1a0a18, 0xf2e6f2, 0x1a0a18, 0xc2b8e1, 0x1a0a18)
 UI_COLOUR(MAKERWORLD_INK,        0xc060e0, 0x9f34c4, 0xc060e0, 0x9f34c4, 0xc060e0, 0x9f34c4, 0xc060e0, 0x9f34c4, 0xc060e0, 0x651f9e, 0xc060e0)
 
+// ---- NG layout's own roles ------------------------------------
+// Colours the two-card NG main screen, the NG chevrons, the NG switch-off
+// track and the NG slider knob ring used as fixed numbers. They are palette
+// rows now, so the NG layout follows the chosen theme. The slim column (NG
+// Dark) keeps exactly the numbers the NG layout always drew.
+UI_COLOUR(CHEVRON,               0x8fa8c8, 0x3a4a66, 0xa7a7a7, 0x5a5a5a, 0xa7bcb0, 0x56645b, 0xa7a7a7, 0x5a5a5a, 0x94a3b8, 0x3c4859, 0xb0b8c8)   // NG layout: the '>' on rows that open a screen
+UI_COLOUR(SWITCH_OFF,            0x4b5563, 0x7383ad, 0x4b5563, 0x8a857b, 0x4b5563, 0x7d8a80, 0x4b5563, 0x858585, 0x4b5563, 0x5c6b80, 0x4b5563)   // NG layout: the track of a switch that is off
+UI_COLOUR(SLIDER_RING,           0x0b0d12, 0xffffff, 0x0b0d12, 0xffffff, 0x0b0d12, 0xffffff, 0x0b0d12, 0xffffff, 0x0b0d12, 0xffffff, 0x0b0d12)   // NG layout: the ring around a slider's knob
+UI_COLOUR(NG_CLOCK,              0xc8d8f0, 0x0f1c2b, 0xc9c9c9, 0x232323, 0xcfe0d6, 0x22302a, 0xc9c9c9, 0x232323, 0xcbd5e1, 0x0f172a, 0xc8d0dc)   // NG main screen: the clock in the header
+UI_COLOUR(NG_OK_CALM,            0x1f8f68, 0x006b35, 0x3f9a4a, 0x1f6b22, 0x4fae7a, 0x15803d, 0x4fae62, 0x227f38, 0x16803c, 0x0d5126, 0x16803c)   // NG main screen: the save pill while it confirms
+UI_COLOUR(NG_ON_OK,              0x0a1020, 0xffffff, 0x1f1f1f, 0xffffff, 0x0b120e, 0xffffff, 0x0b120e, 0xffffff, 0x020817, 0xffffff, 0x111418)   // NG main screen: the save pill's label
+UI_COLOUR(NG_ON_CALM,            0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x0b120e, 0xffffff, 0x0b120e, 0xffffff, 0xffffff, 0xffffff, 0xffffff)   // NG main screen: the save pill's label while it confirms
+UI_COLOUR(NG_WARN_BG,            0x2a2010, 0xe8cf96, 0x33302c, 0xeed49a, 0x33301c, 0xf2e2b8, 0x33301c, 0xf2e2b8, 0x33301c, 0xd8bf91, 0x3a2a0e)   // NG main screen: backend and update badges
+UI_COLOUR(NG_WARN_BG_PRESSED,    0x4a4020, 0x9d9172, 0x4a4239, 0xe3d3a4, 0x4d4628, 0xe6d29a, 0x4d4628, 0xe6d29a, 0x4d4628, 0xdfb66f, 0x6b4a14)   // the update badge under the finger
+UI_COLOUR(NG_WARN_TEXT,          0xf0b838, 0x945000, 0xffd23a, 0x8a5000, 0xf7c86a, 0x8a5a00, 0xf7c86a, 0x8a5a00, 0xf59e0b, 0x76340b, 0xffc266)   // their labels
+UI_COLOUR(NG_WARN_PRESS_CARD,    0x1a2030, 0xc4cbdd, 0x2e2e2e, 0xcecbc6, 0x183225, 0xcbcfca, 0x2e2e2e, 0xcbcbcb, 0x1d283a, 0xadb5c2, 0x2a241a)   // NG main screen: the unknown-tag card under the finger
+UI_COLOUR(NG_AMB_PILL,           0x3a2800, 0xceb691, 0x3a3226, 0xf0dfc0, 0x3e3218, 0xf0dfc0, 0x3e3218, 0xf0dfc0, 0x3e3218, 0xd4c4a6, 0x4a3410)   // NG main screen: the unknown tag's Create pill
+
 // ---- LVGL default theme --------------------------------------
 // What a widget shows where this code sets nothing: scrollbars, the
 // focus ring, parts of the keyboard. Dark keeps the values LVGL 8.3
