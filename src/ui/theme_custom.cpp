@@ -201,6 +201,11 @@ bool uiThemeCustomStore(const UiThemeCustom& c) {
 // a Spoolman server. Any other online service keeps Spoolman's colours.
 static UiThemeId resolveFor(UiThemeId chosen, bool follow, BackendMode mode, uint8_t profile) {
   if (!follow) return chosen;
+  // NG Dark is the NG display's own look, not one half of a backend family.
+  // "Follow the backend" (adopted at the end of the first setup) used to map
+  // it to the backend's dark palette, so picking NG Dark left the WebUI in
+  // FilaMan's bottle green. An explicit NG Dark choice stays NG Dark.
+  if (chosen == UI_THEME_NG_DARK) return UI_THEME_NG_DARK;
   const bool dark = chosen == uiThemeInFamily(chosen, true);
   switch (mode) {
     case BACKEND_FILAMAN:  return dark ? UI_THEME_FILAMAN_DARK  : UI_THEME_FILAMAN_LIGHT;

@@ -122,6 +122,13 @@ static String body() {
          "background:#22C55E;border:1px solid #22C55E;color:#052e16;cursor:pointer}"
          ".ng-save:hover:not(:disabled){filter:brightness(1.06)}"
          ".ng-save:disabled{opacity:.4;cursor:not-allowed}"
+         // No spool recognised: the pill is the display's hint ("Tap to Tare"),
+         // tapping the card tares. Muted text like the display hint, not faded.
+         ".ng-save.hint{background:#222630;border-color:#2A2F3A;color:#8B92A0;opacity:1;cursor:pointer;font-weight:600;pointer-events:none}"
+         // .ng-fb is the third child of the two-column .ng-grid, so it must span both columns.
+         ".ng-fb{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}"
+         ".ng-fb .msg{grid-column:2;display:block;text-align:right;padding-right:6px}"
+         "@media(max-width:740px){.ng-fb{grid-template-columns:1fr}.ng-fb .msg{grid-column:1}}"
          ".ng-drawer{margin-top:16px;display:none}"
          ".ng-drawer.open{display:block}"
          ".ng-dhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}"
@@ -182,8 +189,10 @@ static String body() {
          "<div class='ng-pct' id='wt-pct'>-- %</div></div>"
          "<button type='button' class='ng-save' id='btn-save' disabled>");
   h += T(STR_SLIM_SAVE_WEIGHT);
-  h += F("</button></div></div></div>"
-         "<div style='margin-top:8px'><span class='msg' id='sc-msg'></span></div>");
+  h += F("</button></div>"
+         // Tare / save feedback sits directly under the right (weight) card,
+         // right-aligned with it (same two-column grid as the cards).
+         "<div class='ng-fb'><span class='msg' id='sc-msg'></span></div></div></div>");
 
   // Context-dependent action panel directly BELOW the two cards (NO modal overlay)
   h += F("<div class='card wide ng-drawer' id='ng-drawer'>"
@@ -196,7 +205,7 @@ static String body() {
   h += F("<script>"
          "const L={");
   if (g_lang == LANG_DE) {
-    h += F("noSpool:'Keine Spule',placeSpool:'Spule auf die Waage legen',tapTare:'Tippen: Tara (0 g)',"
+    h += F("noSpool:'Keine Spule',placeSpool:'Spule auf die Waage legen',tapTare:'Tippen zum Tarieren',"
            "noTag:'Spule ohne NFC-Tag',noTagSub:'Tippen für Spule per ID',tapId:'Spule per ID',"
            "unkTag:'Unbekannter Tag',tapNew:'Neu / Kopieren',tapInfo:'Mehr Infos',tapOpt:'Gewichts-Optionen',"
            "netW:'NETTOGEWICHT',grossW:'GEWICHT',stable:'Stabil',measuring:'Misst…',offline:'Waage aus',"
@@ -208,9 +217,9 @@ static String body() {
            "activeSp:'Aktive Spulen',archSp:'Archivierte Spulen',fromDb:'Aus Datenbank',"
            "openSpools:'In Spulen-Übersicht öffnen',bagW:'Beutelgewicht',autoW:'Auto-Wiegen',"
            "vendor:'Hersteller',material:'Material',location:'Lagerort',stored:'Gespeichert',tareW:'Leergewicht',"
-           "on:'Ein',off:'Aus',tareOk:'Tara auf 0 g gesetzt',beDown:'Keine Verbindung zum Backend',beDownSub:'Server / Netzwerk prüfen',beOpen:'Backend-Einstellungen',pickVendor:'1. Hersteller wählen',pickFil:'2. Filament wählen',pickConf:'3. Spule anlegen',back:'Zurück',search:'Suchen…',loading:'Lade Filamente…',noFils:'Keine Filamente gefunden',price:'Preis',filCount:'Filamente',refresh:'Aktualisieren'};");
+           "on:'Ein',off:'Aus',tareOk:'Tara auf 0 g gesetzt',beDown:'Keine Verbindung zum Backend',beDownSub:'Server / Netzwerk prüfen',beOpen:'Backend-Einstellungen',pickVendor:'1. Hersteller wählen',pickFil:'2. Filament wählen',pickConf:'3. Spule anlegen',back:'Zurück',search:'Suchen…',loading:'Lade Filamente…',noFils:'Keine Filamente gefunden',price:'Preis',filCount:'Filamente',refresh:'Aktualisieren',saveLbl:'GEWICHT SPEICHERN'};");
   } else if (g_lang == LANG_FR) {
-    h += F("noSpool:'Aucune bobine',placeSpool:'Poser une bobine sur la balance',tapTare:'Toucher : Tare (0 g)',"
+    h += F("noSpool:'Aucune bobine',placeSpool:'Poser une bobine sur la balance',tapTare:'Toucher pour tarer',"
            "noTag:'Bobine sans tag NFC',noTagSub:'Toucher pour Bobine par ID',tapId:'Bobine par ID',"
            "unkTag:'Tag inconnu',tapNew:'Nouveau / Copier',tapInfo:'Plus d\'infos',tapOpt:'Options de poids',"
            "netW:'POIDS NET',grossW:'POIDS',stable:'Stable',measuring:'Mesure…',offline:'Balance off',"
@@ -222,9 +231,9 @@ static String body() {
            "activeSp:'Bobines actives',archSp:'Bobines archivées',fromDb:'Depuis la base',"
            "openSpools:'Ouvrir la liste des bobines',bagW:'Poids du sac',autoW:'Pesée auto',"
            "vendor:'Fabricant',material:'Matériau',location:'Emplacement',stored:'Enregistré',tareW:'Tare bobine',"
-           "on:'Activé',off:'Désactivé',tareOk:'Tare réglée à 0 g',beDown:'Serveur backend inaccessible',beDownSub:'Vérifiez le serveur / réseau',beOpen:'Paramètres backend',pickVendor:'1. Choisir un fabricant',pickFil:'2. Choisir un filament',pickConf:'3. Créer la bobine',back:'Retour',search:'Rechercher…',loading:'Chargement des filaments…',noFils:'Aucun filament trouvé',price:'Prix',filCount:'filaments',refresh:'Actualiser'};");
+           "on:'Activé',off:'Désactivé',tareOk:'Tare réglée à 0 g',beDown:'Serveur backend inaccessible',beDownSub:'Vérifiez le serveur / réseau',beOpen:'Paramètres backend',pickVendor:'1. Choisir un fabricant',pickFil:'2. Choisir un filament',pickConf:'3. Créer la bobine',back:'Retour',search:'Rechercher…',loading:'Chargement des filaments…',noFils:'Aucun filament trouvé',price:'Prix',filCount:'filaments',refresh:'Actualiser',saveLbl:'ENREGISTRER LE POIDS'};");
   } else {
-    h += F("noSpool:'No spool',placeSpool:'Place a spool on the scale',tapTare:'Click: Tare (0 g)',"
+    h += F("noSpool:'No spool',placeSpool:'Place a spool on the scale',tapTare:'Tap to Tare',"
            "noTag:'Spool without NFC tag',noTagSub:'Click for Spool by ID',tapId:'Spool by ID',"
            "unkTag:'Unknown NFC tag',tapNew:'New / Copy',tapInfo:'More Info',tapOpt:'Weight Options',"
            "netW:'NET WEIGHT',grossW:'WEIGHT',stable:'Stable',measuring:'Measuring…',offline:'Scale off',"
@@ -236,7 +245,7 @@ static String body() {
            "activeSp:'Active Spools',archSp:'Archived Spools',fromDb:'New from Database',"
            "openSpools:'Open Spools list',bagW:'Bag weight',autoW:'Auto-Weight',"
            "vendor:'Manufacturer',material:'Material',location:'Location',stored:'Stored',tareW:'Empty spool',"
-           "on:'On',off:'Off',tareOk:'Scale tared to 0 g',beDown:'Backend unreachable',beDownSub:'Please check server / network',beOpen:'Backend Settings',pickVendor:'1. Choose Manufacturer',pickFil:'2. Choose Filament',pickConf:'3. Create Spool',back:'Back',search:'Search…',loading:'Loading filaments…',noFils:'No filaments found',price:'Price',filCount:'filaments',refresh:'Refresh'};");
+           "on:'On',off:'Off',tareOk:'Scale tared to 0 g',beDown:'Backend unreachable',beDownSub:'Please check server / network',beOpen:'Backend Settings',pickVendor:'1. Choose Manufacturer',pickFil:'2. Choose Filament',pickConf:'3. Create Spool',back:'Back',search:'Search…',loading:'Loading filaments…',noFils:'No filaments found',price:'Price',filCount:'filaments',refresh:'Refresh',saveLbl:'TAP TO SAVE WEIGHT'};");
   }
 
   h += F(R"JS(
@@ -405,7 +414,13 @@ function render(d){
   let pct=0;if(st==='spool'&&d.spool.totalG>0){pct=Math.max(0,Math.min(100,Math.round(d.netG*100/d.spool.totalG)));}
   $('wt-bar').style.width=(st==='spool'&&wtReady?pct:0)+'%';
   $('wt-pct').textContent=(st==='spool'&&wtReady)?(pct+' %'):'-- %';
-  $('btn-save').disabled=!(st==='spool'&&wtReady);
+  const canSave=(st==='spool'&&wtReady);
+  const sb=$('btn-save');
+  sb.disabled=!canSave;
+  // Without a recognised spool a tap on the right card tares, so the pill
+  // shows the display's tare hint instead of "Tap to save weight".
+  if(st==='spool'){sb.textContent=L.saveLbl;sb.classList.remove('hint');}
+  else{sb.textContent=L.tapTare;sb.classList.add('hint');}
 }
 function poll(){fetch('/api/scale/live',{cache:'no-store'}).then(r=>r.json()).then(render).catch(()=>{});}
 poll();setInterval(poll,900);
@@ -415,7 +430,8 @@ $('ng-left').addEventListener('click',()=>{
   const st=stateOf(D);
   if(st==='spool'){if(openPanel==='info')closeDrawer();else openMoreInfo();}
   else if(st==='unknown_tag'){if(openPanel==='newcopy')closeDrawer();else showDrawer('newcopy',L.newCopy,assignFormsHtml(true));}
-  else{if(openPanel==='id')closeDrawer();else showDrawer('id',L.spoolById,assignFormsHtml(false));}
+  else if(st==='no_tag'){if(openPanel==='id')closeDrawer();else showDrawer('id',L.spoolById,assignFormsHtml(false));}
+  // No spool on the scale: a tap on the left card does nothing.
 });
 $('ng-right').addEventListener('click',()=>{
   const st=stateOf(D);

@@ -122,7 +122,7 @@ static const char APP_CSS[] PROGMEM =
       "--ink:#f3f4f6;--ink-2:#d1d5db;--ink-3:#8b92a0;--ink-4:#3b4252;--ink-soft:#8b92a0;"
       "--accent:#3b82f6;--accent-dim:#172554;--accent-line:#3b82f6;"
       "--warn:#f59e0b;--bad:#ef4444;--good:#22c55e;"
-      "--hover:#222630;--btn:#2563eb;--btn-hover:#3b82f6;"
+      "--hover:#222630;--btn:#3b82f6;--btn-hover:#2563eb;"
       "--quiet:#222630;--quiet-hover:#2d3340;--ok-bg:#14382a;"
       "--warn-line:#5a4f2a;--warn-bg:#2a2616;"
       "--bad-line:#5e2424;--bad-bg:#3a1616;--bad-hover:#4a1c1c}"
@@ -133,7 +133,6 @@ static const char APP_CSS[] PROGMEM =
       ":root[data-theme=ng_dark] .switch i{background:#4b5563;border-color:#4b5563}"
       ":root[data-theme=ng_dark] .switch i::after{background:#ffffff}"
       ":root[data-theme=ng_dark] input,:root[data-theme=ng_dark] select,:root[data-theme=ng_dark] textarea{background:#222630;border-color:#2a2f3a;color:#f3f4f6}"
-      ".nav a[href='/config']{margin-left:auto}"
       ".sec-wrap{padding:16px}"
       ".sec-frame{width:100%;border:0;display:block;background:transparent;min-height:120px}"
       ":root[data-theme=spooly_dark]{"
@@ -545,7 +544,12 @@ static const char APP_CSS[] PROGMEM =
       ".ask p{color:var(--ink);font-size:15px;line-height:1.5;white-space:pre-line;"
       "overflow-wrap:anywhere;margin-bottom:20px}"
       ".ask .inrow{justify-content:flex-end}"
-;
+
+      // Settings stays pinned to the right edge of the tab strip. It opens the
+      // device group, so it carries class grp, and ".nav a.grp" (same
+      // specificity, later in this file) reset its margin-left to 13 px.
+      // Three classes/attributes beat that rule and the narrow-screen reset.
+      ".nav a.grp[href='/config'],.nav a[href='/config']{margin-left:auto}";
 
 const char* webStaticVersion() { return FW_VERSION; }
 
