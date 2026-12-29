@@ -23,7 +23,12 @@
 #include "services/backend.h"
 #include "services/backend_api.h"
 #include "services/filament_db.h"
+#include "services/filament_catalog.h"
 #include "services/spoolman_actions.h"
+#include "services/filaman_api.h"
+#include "services/tag_field.h"
+#include "services/spool_color.h"
+#include "services/spool_tare.h"
 #include "services/tag_create.h"
 #include "services/time_service.h"
 #include "services/user_options.h"
@@ -189,6 +194,16 @@ static String scaleLiveJson() {
   doc["lookupBusy"]   = lookupUiChecking();
   doc["liftedMs"]     = (unsigned long)spoolLiftedRemainingMs();
   doc["fdbOffered"]   = fdbOffered();
+  doc["fdbInactive"]  = fdbInactive();
+  if (fdbInactive()) {
+    doc["fdbInactiveMsg"] = backendIsFilaMan()
+      ? (g_lang == LANG_DE ? "FilamentDB-Plugin ist in FilaMan nicht aktiv"
+         : g_lang == LANG_FR ? "Plugin FilamentDB non actif dans FilaMan"
+         : "FilamentDB plugin not active in FilaMan")
+      : (g_lang == LANG_DE ? "Filament-Datenbank auf diesem Server nicht verfügbar"
+         : g_lang == LANG_FR ? "Base de filaments indisponible sur ce serveur"
+         : "Filament database not available on this server");
+  }
   doc["backendConfigured"] = backendIsConfigured();
   doc["backendOk"]    = backendIsConfigured() && sm_reachable;
   doc["backendName"]  = backendName();
@@ -197,6 +212,7 @@ static String scaleLiveJson() {
   const bool hasSpool = (sm_found || sm_archived) && sm_id > 0;
   doc["hasSpool"]     = hasSpool;
   doc["archived"]     = sm_archived;
+  doc["recognized"]   = sm_found && sm_id > 0;
   if (hasSpool) {
     JsonObject sp = doc["spool"].to<JsonObject>();
     sp["id"]          = sm_id;
@@ -212,6 +228,14 @@ static String scaleLiveJson() {
     sp["pageUrl"]     = sm_page_url;
     sp["boundUids"]   = smBoundUidCount();
     sp["lastDried"]   = sm_last_dried;
+    SpoolColor server_col = {};
+    spoolColorParse(sm_color_global, &server_col);
+    const SpoolColor resolved = spoolColorResolve(g_tag.color, server_col);
+    char display_col[8] = "";
+    if (resolved.valid) snprintf(display_col, sizeof(display_col), "%06lx", (unsigned long)(resolved.rgb & 0xFFFFFF));
+    sp["displayColor"] = String(display_col);
+    sp["displayVendor"] = String(sm_vendor_g[0] ? sm_vendor_g : (g_tag.vendor[0] ? g_tag.vendor : ""));
+    sp["displayMaterial"] = String(sm_material_global[0] ? sm_material_global : (g_tag.material[0] ? g_tag.material : "-"));
   }
   String out;
   serializeJson(doc, out);
@@ -256,7 +280,9 @@ static String body() {
          ".ng-stab i{width:7px;height:7px;border-radius:50%;background:var(--good)}"
          ".ng-drawer{margin-top:16px;display:none}"
          ".ng-drawer.open{display:block}"
-         ".ng-dhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.ng-dhead h2{flex:1;min-width:0}.ng-dhead.has-back h2{text-align:center}#dr-back{flex:0 0 auto}"
+         ".ng-dhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.ng-dhead h2{flex:1;min-width:0}.ng-dhead.has-back h2{text-align:center}#dr-back{flex:0 0 auto}#dr-close[hidden]{display:none!important}"
+         "#pick-body .ng-menu{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}"
+         ".ng-mbtn:disabled{opacity:.6;cursor:not-allowed;white-space:normal}"
          ".ng-dhead h2{margin:0;font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}"
          ".ng-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:6px}"
          ".ng-mbtn{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;"
@@ -290,6 +316,28 @@ static String body() {
          "color:var(--ink-2);font-size:13px}"
          ".ng-fb{grid-column:2;text-align:right;min-height:1.2em}"
          "@media(max-width:740px){.ng-fb{grid-column:1;text-align:left}}"
+         ".ng-details{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}.ng-details>*{min-width:0}.ng-details>:not(.open)~*{grid-column:auto}.ng-details>#ng-drawer.open~#ng-weight.open{grid-column:2}@media(min-width:741px){.ng-details:has(>#ng-drawer.open):has(>#ng-weight.open)>#ng-drawer{grid-column:1}}"
+         "#ng-left{box-sizing:border-box;position:relative;min-width:0;padding:0;overflow:hidden;min-height:270px;justify-content:flex-start}"
+         ".ng-left-view{position:absolute;inset:0;display:none;box-sizing:border-box;padding:16px 18px}"
+         ".ng-left-view.active{display:flex;flex-direction:column;align-items:center;text-align:center}"
+         "#sp-known.active{align-items:stretch;text-align:left}"
+         "#sp-l1{font-size:20px;line-height:1.2;color:var(--sp-sub,var(--ink-soft));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+         "#sp-mat{display:block;font-size:54px;line-height:1.1;font-weight:500;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:59px}"
+         "#sp-l2{font-size:20px;line-height:1.25;margin-top:4px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;max-height:50px}"
+         "#sp-id{display:inline-flex;align-self:flex-start;margin-top:12px;padding:5px 11px;border-radius:8px;background:var(--sp-id-bg);color:var(--sp-id-ink);font-size:15px;border:0}"
+         "#sp-sub{margin-top:auto;padding-bottom:8px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+         ".ng-state-icon{height:65px;display:flex;align-items:center;justify-content:center;color:var(--ink-soft);margin-top:20px;margin-bottom:18px}"
+         ".ng-state-icon svg{width:66px;height:65px;fill:none;stroke:currentColor;stroke-width:2;opacity:.7}"
+         ".ng-state-title{font-size:22px;line-height:1.2;color:var(--ink);max-width:100%;overflow-wrap:anywhere}"
+         "#sp-empty .ng-state-title{font-size:25px;color:var(--ink-soft)}"
+         ".ng-state-action{margin-top:16px;min-width:65%;max-width:90%;padding:8px 14px;border-radius:999px;background:var(--accent-dim);color:var(--accent);font-size:13px;box-sizing:border-box}"
+         ".ng-state-action.warn{background:var(--warn-bg);color:var(--warn)}"
+         ".ng-state-sub{margin-top:18px;color:var(--ink-soft);font-size:13px;white-space:pre-line}"
+         ".ng-unknown-icon{width:46px;height:46px;border:2px solid var(--warn);border-radius:10px;color:var(--warn);display:flex;align-items:center;justify-content:center;font-size:25px}"
+         "#sp-unknown .ng-state-uid{position:absolute;bottom:16px;left:16px;right:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-soft);font-size:13px}"
+         "#ng-right.static{cursor:default}#ng-right.static:hover{transform:none}"
+         "@media(max-width:740px){.ng-details{grid-template-columns:1fr}}"
+         ".ng-actions-r{flex-wrap:wrap;justify-content:flex-end;gap:8px 12px}"
          "</style>");
 
   h += F("<div class='ng-stage'>"
@@ -299,20 +347,34 @@ static String body() {
          "<button type='button' class='quiet' style='padding:5px 12px' id='ng-lift-b'></button></div>"
          "<div class='ng-grid'>"
 
-         // Left Card: Spool
-         "<div class='ng-card' id='ng-left' role='button' tabindex='0'>"
-         "<div><div class='ng-top'><span class='ng-kick' id='sp-kick'>");
-  h += (g_lang == LANG_DE) ? F("SPULE") : (g_lang == LANG_FR ? F("BOBINE") : F("SPOOL"));
-  h += F("</span><span class='ng-pill' id='sp-id' style='display:none'></span></div>"
-         "<div class='ng-sp-line' id='sp-l1'>");
-  h += (g_lang == LANG_DE) ? F("Keine Spule") : (g_lang == LANG_FR ? F("Aucune bobine") : F("No spool"));
-  h += F("</div><div class='ng-sp-line' id='sp-l2' style='display:none'></div>"
-         "<div class='ng-sp-sub' id='sp-sub'>");
-  h += (g_lang == LANG_DE) ? F("Spule auf die Waage legen")
-     : (g_lang == LANG_FR ? F("Poser une bobine sur la balance") : F("Place a spool on the scale"));
+         // Left Card: Spool - mirrors the display's NG left card
+         "<div class='ng-card' id='ng-left' role='button' tabindex='0' style='--sp-id-bg:#1a1d24;--sp-id-ink:#ffffff;--sp-dark:#111418;--sp-dark-sub:#3d4652;--sp-light:#ffffff;--sp-light-sub:#d8e0ea'>"
+         "<div class='ng-left-view active' id='sp-empty'>"
+         "<div class='ng-state-icon'><svg viewBox='0 0 66 72' aria-hidden='true'><ellipse cx='18' cy='36' rx='17' ry='34'/><path d='M18 2h25c10 0 17 15 17 34S53 70 43 70H18'/><ellipse cx='43' cy='36' rx='6' ry='12'/></svg></div>"
+         "<div class='ng-state-title'>");
+  h += htmlEsc(T(STR_SLIM_NO_SPOOL));
+  h += F("</div><div class='ng-state-sub'>");
+  h += htmlEsc(T(STR_SLIM_NO_SPOOL_SUB));
   h += F("</div></div>"
-         "<div class='ng-sp-foot'><span class='ng-pill' id='sp-mat' style='display:none'></span>"
-         "<span class='ng-tap' id='sp-hint'></span></div></div>"
+         "<div class='ng-left-view' id='sp-notag'>"
+         "<div class='ng-state-icon'><svg viewBox='0 0 48 48' aria-hidden='true' style='opacity:1'><rect x='3' y='12' width='42' height='25' rx='4'/><path d='M9 19h3m5 0h3m5 0h3m5 0h3M9 25h3m5 0h3m5 0h3m5 0h3M13 31h22'/></svg></div>"
+         "<div class='ng-state-title'>");
+  h += htmlEsc(T(STR_SLIM_NO_NFC));
+  h += F("</div><div class='ng-state-action'>&#9776; &nbsp;");
+  h += htmlEsc(T(STR_SLIM_PICK_ID));
+  h += F("</div><div class='ng-state-sub'>");
+  h += htmlEsc(T(STR_SLIM_NO_NFC_SUB));
+  h += F("</div></div>"
+         "<div class='ng-left-view' id='sp-unknown'>"
+         "<div class='ng-state-icon'><div class='ng-unknown-icon'>?</div></div>"
+         "<div class='ng-state-title' id='sp-unk-title'></div>"
+         "<div class='ng-state-action warn' id='sp-unk-action'>");
+  h += htmlEsc(T(STR_SLIM_CREATE_SPOOL));
+  h += F("</div><div class='ng-state-uid' id='sp-unk-uid'></div></div>"
+         "<div class='ng-left-view' id='sp-known'>"
+         "<div id='sp-l1'></div><div id='sp-mat'></div><div id='sp-l2'></div>"
+         "<span id='sp-id'></span><div id='sp-sub'></div>"
+         "</div></div>"
 
          // Right Card: Net Weight
          "<div class='ng-card' id='ng-right' role='button' tabindex='0'>"
@@ -328,11 +390,13 @@ static String body() {
          "<div class='ng-fb'><span class='msg' id='sc-msg'></span></div></div></div>");
 
   // Context-dependent action panel directly BELOW the two cards (NO modal overlay)
-  h += F("<div class='card wide ng-drawer' id='ng-pick'><div class='ng-dhead'><h2 id='pick-title'></h2></div><div id='pick-body'></div><span class='msg' id='pick-msg'></span></div><div class='card wide ng-drawer' id='ng-drawer'>"
+  h += F("<div class='card wide ng-drawer' id='ng-pick'><div class='ng-dhead'><h2 id='pick-title'></h2></div><div id='pick-body'></div><span class='msg' id='pick-msg'></span></div><div class='ng-details'><div class='card wide ng-drawer' id='ng-drawer'>"
          "<div class='ng-dhead'><button type='button' class='quiet' id='dr-back' hidden></button><h2 id='dr-title'></h2>"
          "<button type='button' class='quiet' id='dr-close'>&#10005;</button></div>"
          "<div id='dr-body'></div>"
-         "<span class='msg' id='dr-msg'></span></div>");
+         "<span class='msg' id='dr-msg'></span></div>"
+         "<div class='card wide ng-drawer' id='ng-weight'><div class='ng-dhead'><h2 id='wo-title'></h2></div>"
+         "<div id='wo-body'></div><span class='msg' id='wo-msg'></span></div></div>");
 
   // Localized UI strings + Live polling & context-dependent drawer JS
   h += F("<script>"
@@ -349,8 +413,8 @@ static String body() {
            "save:'Gewicht speichern',full:'Als voll speichern (100%)',tare:'Tarieren (0 g)',"
            "bagW:'Beutelgewicht',autoW:'Auto-Wiegen',on:'Ein',off:'Aus',"
            "newFromFil:'Neu aus Filament',enterId:'Per Spulen-ID verknüpfen',selExist:'Vorhandene Spule wählen',selViaId:'Per Spulen-ID auswählen',loadAssign:'Laden / Zuweisen',"
-           "activeSp:'Aktive Spule',archSp:'Archivierte Spule',fromDb:'Neu aus Datenbank',"
-           "activeSub:'Vorhandene Spule wählen',archSub:'Archivierte Spule wählen',fromDbSub:'Aus Filament-Datenbank erstellen',"
+           "copyId:'Per Spulen-ID kopieren',copyIdHint:'Neue Spule als Kopie einer vorhandenen Spule',activeSp:'Aktive Spule kopieren',archSp:'Archivierte Spule kopieren',fromDb:'Neu aus Datenbank',"
+           "activeSub:'Neue Spule aus einer aktiven Spule',archSub:'Neue Spule aus einer archivierten Spule',fromDbSub:'Aus Filament-Datenbank erstellen',fdbOff:'FilamentDB-Plugin ist in FilaMan nicht aktiv',"
            "initW:'Anfangsgewicht (g)',price:'Preis (optional)',create:'Spule anlegen',tareOk:'Waage auf 0 g tariert',"
            "pickVendor:'Hersteller wählen',pickFil:'Filament wählen',pickMat:'Material wählen',pickConf:'Spule anlegen',"
            "search:'Suchen…',back:'Zurück',loading:'Lade…',noFils:'Keine Filamente gefunden',noSpools:'Keine Spulen gefunden',"
@@ -369,8 +433,8 @@ static String body() {
            "save:'Enregistrer le poids',full:'Marquer pleine (100%)',tare:'Tarer (0 g)',"
            "bagW:'Poids du sac',autoW:'Pesée auto',on:'Activé',off:'Désactivé',"
            "newFromFil:'Nouveau depuis filament',enterId:'Lier par ID de bobine',selExist:'Choisir une bobine existante',selViaId:'Choisir par ID de bobine',loadAssign:'Charger / Attribuer',"
-           "activeSp:'Bobine active',archSp:'Bobine archivée',fromDb:'Nouveau depuis la base',"
-           "activeSub:'Choisir une bobine active',archSub:'Choisir une bobine archivée',fromDbSub:'Créer depuis la base filaments',"
+           "copyId:'Copier par ID de bobine',copyIdHint:'Nouvelle bobine copiée depuis une bobine existante',activeSp:'Copier une bobine active',archSp:'Copier une bobine archivée',fromDb:'Nouveau depuis la base',"
+           "activeSub:'Nouvelle bobine depuis une bobine active',archSub:'Nouvelle bobine depuis une bobine archivée',fromDbSub:'Créer depuis la base filaments',fdbOff:'Plugin FilamentDB non actif dans FilaMan',"
            "initW:'Poids initial (g)',price:'Prix (optionnel)',create:'Créer bobine',tareOk:'Balance tarée à 0 g',"
            "pickVendor:'Choisir le fabricant',pickFil:'Choisir le filament',pickMat:'Choisir le matériau',pickConf:'Créer la bobine',"
            "search:'Rechercher…',back:'Retour',loading:'Chargement…',noFils:'Aucun filament trouvé',noSpools:'Aucune bobine trouvée',"
@@ -389,8 +453,8 @@ static String body() {
            "save:'Save weight',full:'Save as full (100%)',tare:'Tare (0 g)',"
            "bagW:'Bag weight',autoW:'Auto weight',on:'On',off:'Off',"
            "newFromFil:'New from Filament',enterId:'Link by Spool ID',selExist:'Select existing spool',selViaId:'Select via spool ID',loadAssign:'Load / Assign',"
-           "activeSp:'Active Spool',archSp:'Archived Spool',fromDb:'New from Database',"
-           "activeSub:'Pick an existing active spool',archSub:'Pick an archived spool',fromDbSub:'Create from filament database',"
+           "copyId:'Copy by Spool ID',copyIdHint:'New spool copied from an existing spool',activeSp:'Copy active spool',archSp:'Copy archived spool',fromDb:'New from Database',"
+           "activeSub:'New spool from an active spool',archSub:'New spool from an archived spool',fromDbSub:'Create from filament database',fdbOff:'FilamentDB plugin not active in FilaMan',"
            "initW:'Initial weight (g)',price:'Price (optional)',create:'Create spool',tareOk:'Scale tared to 0 g',"
            "pickVendor:'Select manufacturer',pickFil:'Select filament',pickMat:'Select material',pickConf:'Create spool',"
            "search:'Search…',back:'Back',loading:'Loading…',noFils:'No filaments found',noSpools:'No spools found',"
@@ -399,6 +463,21 @@ static String body() {
            "beDown:'Backend unreachable',beDownSub:'Check connection',beOpen:'Open Backend →'");
   }
   h += F("};");
+
+  {
+    struct DisplayText { const char *key; int id; };
+    const DisplayText texts[] = {
+      {"dUnknown", STR_SLIM_UNKNOWN_TAG}, {"dChecking", STR_SLIM_CHECKING},
+      {"dDb", STR_SLIM_DB_WEIGHT}, {"dDbArch", STR_SLIM_DB_ARCH},
+      {"dDbNone", STR_SLIM_DB_WEIGHT_NONE}
+    };
+    h += F("const DL={");
+    for (size_t i = 0; i < sizeof(texts)/sizeof(texts[0]); ++i) {
+      if (i) h += ',';
+      h += texts[i].key; h += ':'; h += '"'; h += jsonEsc(T(texts[i].id)); h += '"';
+    }
+    h += F("};");
+  }
 
   h += F(R"JS(
 let D=null,openPanel='',infoDismissedId=0,lastInfoSpoolId=0,assignDismissed='',pickOpen=false;
@@ -415,7 +494,9 @@ function closeDrawer(byUser){
   $('ng-drawer').classList.remove('open');
   $('ng-left').classList.remove('sel');$('ng-right').classList.remove('sel');
 }
+let drawerSeq=0;
 function showDrawer(kind,title,html){
+  drawerSeq++;
   openPanel=kind;$('dr-title').textContent=title;$('dr-body').innerHTML=html;$('dr-msg').textContent='';syncDrawerBack();
   $('ng-drawer').classList.add('open');
   $('ng-left').classList.toggle('sel',kind==='info'||kind==='assign');
@@ -438,7 +519,6 @@ function openMoreInfo(){
     +'<div class="row"><span class="k">'+L.lastDried+'</span><span class="v">'+esc(s.lastDried||'—')+'</span></div>'
     +'<div class="row"><span class="k">'+L.stored+'</span><span class="v">'+Math.round(s.remainingG)+' / '+Math.round(s.totalG)+' g</span></div>'
     +'<div class="row"><span class="k">'+L.tareW+'</span><span class="v">'+tareCtrl+'</span></div></div>'
-    +'<label class="check" style="margin:12px 0"><input type="checkbox" id="mi-free" checked><span>'+L.freeTag+'</span></label>'
     +'<div class="ng-actions">'
     +(D.canDried&&!D.archived?'<button type="button" class="quiet" onclick="doDried()">'+L.dried+'</button>':'')
     +(D.archived?'<button type="button" onclick="doReactivate()">'+L.reactivate+'</button>':'')
@@ -472,17 +552,65 @@ function openLocPicker(){
 }
 function saveLoc(loc){post('/api/scale/location',JSON.stringify({location:loc||''})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok){const b=$('mi-locbox');if(b)b.style.display='none';poll();}});}
 
+let weightKey='',weightSpool=0;
 function openWeightOpts(){
-  if(!D||!D.spool)return;
+  const visible=D&&D.recognized&&D.hasSpool&&D.spool&&!(D.liftedMs>0);
+  const box=$('ng-weight');
+  if(!visible){
+    if(box.classList.contains('open')){box.classList.remove('open');$('wo-body').innerHTML='';$('wo-msg').textContent='';}
+    weightKey='';weightSpool=0;return;
+  }
+  const saveDisabled=!(D.scaleFitted&&D.scaleReady&&D.stable);
   const html='<div class="rows" style="margin-bottom:12px">'
     +'<div class="row"><span class="k">'+L.bagW+'</span><span class="v">'+Math.round(D.bagG||0)+' g</span></div>'
     +'<div class="row"><span class="k">'+L.autoW+'</span><span class="v">'+(D.autoWeight?L.on:L.off)+'</span></div></div>'
     +'<div class="ng-actions">'
-    +'<button type="button" onclick="doSave()">'+L.save+'</button>'
+    +'<button type="button" id="wo-save" onclick="doSave()"'+(saveDisabled?' disabled':'')+'>'+L.save+'</button>'
     +'<button type="button" class="quiet" onclick="doFull()">'+L.full+'</button>'
     +'<button type="button" class="quiet" onclick="doTare()">'+L.tare+'</button>'
-    +'<div class="ng-actions-r"><button type="button" class="quiet" onclick="doArchive(true)">'+L.archive+'</button></div></div>';
-  showDrawer('weight',L.weightOpts,html);
+    +'<div class="ng-actions-r"><button type="button" class="quiet" onclick="doArchive()">'+L.archive+'</button></div></div>';
+  if(weightSpool!==D.spool.id){$('wo-msg').textContent='';weightSpool=D.spool.id;}
+  if(weightKey!==html){$('wo-body').innerHTML=html;weightKey=html;}
+  $('wo-title').textContent=L.weightOpts;
+  box.classList.add('open');
+}
+function renderLeftCard(d,st){
+  const lc=$('ng-left');
+  const views={empty:'sp-empty',no_tag:'sp-notag',unknown_tag:'sp-unknown',spool:'sp-known'};
+  Object.keys(views).forEach(k=>$(views[k]).classList.toggle('active',k===st));
+  if(st==='spool'){
+    const s=d.spool;
+    const hex=String(s.displayColor!==undefined?s.displayColor:(s.colorHex||'')).replace('#','').slice(0,6);
+    const valid=/^[0-9a-fA-F]{6}$/.test(hex);
+    let light=false,lum=0;
+    if(valid){
+      const n=parseInt(hex,16);
+      const lin=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
+      lum=.2126*lin((n>>16)&255)+.7152*lin((n>>8)&255)+.0722*lin(n&255);
+      light=lum>.40;
+    }
+    lc.style.background=valid?'#'+hex:'var(--surface)';
+    lc.style.color=light?'var(--sp-dark)':'var(--sp-light)';
+    lc.style.setProperty('--sp-sub',light?'var(--sp-dark-sub)':'var(--sp-light-sub)');
+    lc.style.borderColor=(!valid||light||lum<.04)?'var(--line)':'#'+hex;
+    const material=s.displayMaterial||s.material||'-';
+    $('sp-l1').textContent=s.displayVendor!==undefined?s.displayVendor:(s.vendor||'');
+    const mat=$('sp-mat');mat.textContent=material;
+    mat.style.fontSize=material.length<=4?'54px':material.length<=8?'32px':'25px';
+    $('sp-l2').textContent=s.name||'';
+    $('sp-id').textContent='ID: #'+s.id;
+    const remaining=Number(s.remainingG);
+    $('sp-sub').textContent=d.archived?DL.dDbArch.replace('%d',String(Math.round(remaining)))
+      :remaining>=0?DL.dDb.replace('%d',String(Math.round(remaining))):DL.dDbNone;
+  }else{
+    lc.style.background='var(--surface)';lc.style.color='var(--ink)';lc.style.borderColor='var(--line)';
+    if(st==='unknown_tag'){
+      const chk=!!d.lookupBusy;
+      $('sp-unk-title').textContent=chk?DL.dChecking:DL.dUnknown;
+      $('sp-unk-action').style.display=chk?'none':'';
+      $('sp-unk-uid').textContent=d.tagUid?'UID: '+d.tagUid:'';
+    }
+  }
 }
 
 // Unified spool-assignment menu (identical nice button layout for unknown_tag and no_tag, no duplicates)
@@ -494,13 +622,15 @@ function openAssignMenu(){
   let m='<div class="ng-menu">'
     +'<button type="button" class="ng-mbtn" onclick="openFilPicker()"><b>'+L.newFromFil+'</b><span>'+L.vendor+' &#8594; Filament &#8594; '+L.create+'</span></button>'
     +'<button type="button" class="ng-mbtn" onclick="openIdEntry()"><b>'+L.enterId+'</b><span>'+L.loadAssign+'</span></button>'
+    +'<button type="button" class="ng-mbtn" onclick="openCopyIdEntry()"><b>'+L.copyId+'</b><span>'+L.copyIdHint+'</span></button>'
     +'<button type="button" class="ng-mbtn" onclick="openSpoolList(false)"><b>'+L.activeSp+'</b><span>'+L.activeSub+'</span></button>'
     +'<button type="button" class="ng-mbtn" onclick="openSpoolList(true)"><b>'+L.archSp+'</b><span>'+L.archSub+'</span></button>';
   if(!D||D.fdbOffered!==false){
-    m+='<button type="button" class="ng-mbtn" onclick="openDbPicker()"><b>'+L.fromDb+'</b><span>'+L.fromDbSub+'</span></button>';
+    m+='<button type="button" class="ng-mbtn" id="db-menu-btn" onclick="openDbPicker()"><b>'+L.fromDb+'</b><span>'+L.fromDbSub+'</span></button>';
   }
   m+='</div>';
   showDrawer('assign',title,m);
+  syncDbAvailability();
 }
 
 // New by Spool ID (collapsed until clicked, with Back button)
@@ -584,52 +714,178 @@ function pickFil(idx){
     +'<button type="button" id="cr-go" onclick="doCreate()">'+L.create+'</button>';
 }
 
-// Inline Active Spool / Archived Spool picker (keeps top two cards visible)
+// Active / archived spools: manufacturer -> filament -> spools.
+let SP_VENDORS=[],SP_VENDOR=null,SP_FILS=[],SP_FIL=null,SP_CHOSEN=null,SP_BY_ID=false;
+function scTr(en,de,fr){return L.archive==='Archivieren'?de:L.archive==='Archiver'?fr:en;}
+function spVendor(s){return (s.vendor||'').trim().toLowerCase();}
+function spColor(s){return String(s.color||'3B82F6').replace('#','').toUpperCase();}
+function spFilKey(s){return s.filamentId>0?'id:'+s.filamentId:JSON.stringify([spVendor(s),s.name||'',s.material||'',spColor(s)]);}
+function spCount(n){return n+' '+scTr(n===1?'spool':'spools',n===1?'Spule':'Spulen',n===1?'bobine':'bobines');}
+function spTitle(){return SP_ARCH?L.archSp:L.activeSp;}
+function spHead(back,extra){return '<div class="ng-pick-head"><button type="button" class="quiet" onclick="'+esc(back)+'">&#8592; '+L.back+'</button>'+(extra||'')+'</div>';}
+function spSearch(q,fn){return '<input type="text" id="sp-q" value="'+esc(q||'')+'" placeholder="'+L.search+'" oninput="'+fn+'(this.value)" style="flex:1;min-width:140px">';}
+function spSet(title,h,q){$('dr-title').textContent=title;$('dr-body').innerHTML=h;const inp=$('sp-q');if(inp&&q){inp.focus();inp.setSelectionRange(q.length,q.length);}}
 function openSpoolList(archived,forceReload){
   SP_ARCH=!!archived;
-  const title=SP_ARCH?L.archSp:L.activeSp;
-  showDrawer('assign',title,'<div class="ng-pick-head"><button type="button" class="quiet" onclick="openAssignMenu()">&#8592; '+L.back+'</button></div><p class="hint">'+L.loading+'</p>');
+  const keep=!!forceReload;
+  if(!keep){SP_VENDOR=null;SP_FIL=null;}
+  showDrawer('assign',spTitle(),spHead('openAssignMenu()')+'<p class="hint">'+L.loading+'</p>');
+  const seq=drawerSeq;
+  const fail=()=>{if(seq===drawerSeq)$('dr-body').innerHTML=spHead('openAssignMenu()')+'<p class="hint">'+WS.err+'</p>';};
   fetch('/api/scale/spools?archived='+(SP_ARCH?'1':'0'),{cache:'no-store'}).then(r=>r.json()).then(d=>{
-    if(!d||!d.ok){$('dr-body').innerHTML='<div class="ng-pick-head"><button type="button" class="quiet" onclick="openAssignMenu()">&#8592; '+L.back+'</button></div><p class="hint">'+(d&&d.error?esc(d.error):WS.err)+'</p>';return;}
-    SP_LIST=d.items||[];renderSpoolList('');
-  }).catch(()=>{$('dr-body').innerHTML='<div class="ng-pick-head"><button type="button" class="quiet" onclick="openAssignMenu()">&#8592; '+L.back+'</button></div><p class="hint">'+WS.err+'</p>';});
+    if(seq!==drawerSeq)return;
+    if(!d||!d.ok){fail();return;}
+    SP_LIST=d.items||[];
+    if(keep&&SP_FIL)renderSpoolList('');
+    else if(keep&&SP_VENDOR)renderSpoolFilaments();
+    else renderSpoolVendors('');
+  }).catch(fail);
 }
-function renderSpoolList(q){
+const spRefresh=()=>'<button type="button" class="quiet" onclick="openSpoolList(SP_ARCH,true)">'+L.refresh+'</button>';
+function renderSpoolVendors(q){
+  SP_VENDOR=null;SP_FIL=null;
+  const groups=new Map();
+  (SP_LIST||[]).forEach(s=>{
+    const k=spVendor(s);
+    if(!groups.has(k))groups.set(k,{key:k,name:(s.vendor||'').trim()||'—',filaments:new Set(),count:0});
+    const g=groups.get(k);g.filaments.add(spFilKey(s));g.count++;
+  });
+  SP_VENDORS=Array.from(groups.values()).sort((a,b)=>a.name.localeCompare(b.name));
   const qq=(q||'').trim().toLowerCase();
-  const list=(SP_LIST||[]).filter(s=>!qq||('#'+s.id+' '+(s.vendor||'')+' '+(s.name||'')+' '+(s.material||'')).toLowerCase().includes(qq));
-  let h='<div class="ng-pick-head">'
-    +'<button type="button" class="quiet" onclick="openAssignMenu()">&#8592; '+L.back+'</button>'
-    +'<input type="text" id="sp-q" value="'+esc(q||'')+'" placeholder="'+L.search+'" oninput="renderSpoolList(this.value)" style="flex:1;min-width:140px">'
-    +'<button type="button" class="quiet" onclick="openSpoolList(SP_ARCH,true)">'+L.refresh+'</button></div>';
-  if(!list.length){h+='<p class="hint">'+L.noSpools+'</p>';}
+  let h=spHead('openAssignMenu()',spSearch(q,'renderSpoolVendors')+spRefresh())+'<div class="ng-pick-grid">';
+  let shown=0;
+  SP_VENDORS.forEach((v,i)=>{
+    if(qq&&!v.name.toLowerCase().includes(qq))return;
+    shown++;
+    h+='<button type="button" class="ng-pick-btn" onclick="pickSpoolVendor('+i+')"><div class="ng-pick-meta"><b>'+esc(v.name)+'</b><span>'
+      +v.filaments.size+' '+esc(L.filCount)+' · '+spCount(v.count)+'</span></div></button>';
+  });
+  h+='</div>'+(shown?'':'<p class="hint">'+L.noSpools+'</p>');
+  spSet(spTitle()+' · '+L.pickVendor,h,q);
+}
+function pickSpoolVendor(i){const v=SP_VENDORS[i];if(!v)return;SP_VENDOR=v;renderSpoolFilaments();}
+function renderSpoolFilaments(){
+  if(!SP_VENDOR){renderSpoolVendors('');return;}
+  SP_FIL=null;
+  const groups=new Map();
+  (SP_LIST||[]).forEach(s=>{
+    if(spVendor(s)!==SP_VENDOR.key)return;
+    const k=spFilKey(s);
+    if(!groups.has(k))groups.set(k,{key:k,row:s,count:0});
+    groups.get(k).count++;
+  });
+  SP_FILS=Array.from(groups.values()).sort((a,b)=>(a.row.name||'').localeCompare(b.row.name||''));
+  let h=spHead('renderSpoolVendors()','<span class="pill">'+esc(SP_VENDOR.name)+'</span>')+'<div class="ng-pick-grid">';
+  SP_FILS.forEach((f,i)=>{
+    const s=f.row,col=spColor(s);
+    h+='<button type="button" class="ng-pick-btn" onclick="pickSpoolFilament('+i+')">'
+      +'<i class="ng-sw" style="background:#'+esc(col)+'"></i><div class="ng-pick-meta"><b>'+esc(s.name||'—')+'</b>'
+      +'<span>'+esc(s.material||'—')+' · #'+esc(col)+' · '+spCount(f.count)+'</span></div></button>';
+  });
+  h+='</div>'+(SP_FILS.length?'':'<p class="hint">'+L.noSpools+'</p>');
+  spSet(spTitle()+' · '+L.pickFil,h);
+}
+function pickSpoolFilament(i){SP_FIL=SP_FILS[i]||null;if(SP_FIL)renderSpoolList('');}
+function renderSpoolList(q){
+  if(!SP_FIL){renderSpoolFilaments();return;}
+  const qq=(q||'').trim().toLowerCase();
+  const list=(SP_LIST||[]).filter(s=>spVendor(s)===SP_VENDOR.key&&spFilKey(s)===SP_FIL.key)
+    .filter(s=>!qq||('#'+s.id+' '+(s.vendor||'')+' '+(s.name||'')+' '+(s.material||'')).toLowerCase().includes(qq));
+  let h=spHead('renderSpoolFilaments()',spSearch(q,'renderSpoolList')+spRefresh());
+  if(!list.length)h+='<p class="hint">'+L.noSpools+'</p>';
   else{
     h+='<div class="ng-pick-grid">';
     list.forEach(s=>{
-      const col=(s.color||'3B82F6').replace('#','');
-      h+='<button type="button" class="ng-pick-btn" onclick="doAssignId('+s.id+')">'
-        +'<i class="ng-sw" style="background:#'+esc(col)+'"></i>'
-        +'<div class="ng-pick-meta"><b>#'+s.id+' · '+esc(s.vendor||'—')+'</b>'
+      h+='<button type="button" class="ng-pick-btn" onclick="openSpoolChoice('+Number(s.id)+')">'
+        +'<i class="ng-sw" style="background:#'+esc(spColor(s))+'"></i>'
+        +'<div class="ng-pick-meta"><b>#'+Number(s.id)+' · '+esc(s.vendor||'—')+'</b>'
         +'<span>'+esc(s.name||'—')+' · '+esc(s.material||'—')+' · '+Math.round(s.remainingG||0)+' g</span></div></button>';
     });
     h+='</div>';
   }
-  $('dr-body').innerHTML=h;
-  const inp=$('sp-q');if(inp&&q){inp.focus();inp.setSelectionRange(q.length,q.length);}
+  spSet(spTitle()+' · '+(SP_FIL.row.name||SP_FIL.row.material||'—'),h,q);
 }
+function openCopyIdEntry(){
+  const title=L.copyId;
+  const h=spHead('openAssignMenu()')+'<p class="hint" style="margin-bottom:10px">'+L.copyIdHint+'</p>'
+    +'<div class="inrow"><input type="number" id="copy-id" min="1" placeholder="ID" style="max-width:160px">'
+    +'<button type="button" onclick="doCopyIdLookup()">'+L.copyId+'</button></div>';
+  showDrawer('assign',title,h);
+  const inp=$('copy-id');if(inp){inp.focus();inp.addEventListener('keydown',e=>{if(e.key==='Enter')doCopyIdLookup();});}
+}
+async function doCopyIdLookup(){
+  const id=Number($('copy-id')&&$('copy-id').value);
+  if(!Number.isInteger(id)||id<1){flash('dr-msg',scTr('Enter a valid Spool ID','Gültige Spulen-ID eingeben','Saisir un ID de bobine valide'),true,3000);return;}
+  const seq=drawerSeq;
+  let d=null;
+  try{const r=await fetch('/api/scale/spool?id='+id,{cache:'no-store'}).catch(()=>null);d=await r.json();}catch(e){}
+  if(seq!==drawerSeq)return;
+  if(!d||!d.ok){flash('dr-msg',d&&d.error?d.error:WS.err,true,4000);return;}
+  SP_CHOSEN=d.spool;SP_BY_ID=true;renderSpoolChoice();
+}
+function openSpoolChoice(id){
+  SP_CHOSEN=(SP_LIST||[]).find(s=>s.id===id)||null;
+  if(!SP_CHOSEN)return;
+  SP_BY_ID=false;renderSpoolChoice();
+}
+function renderSpoolChoice(){
+  const s=SP_CHOSEN;if(!s)return;
+  const w=s.weight>0?s.weight:1000,sw=s.spoolWeight>0?s.spoolWeight:0;
+  const back=SP_BY_ID?'openCopyIdEntry()':'renderSpoolList()';
+  let h=spHead(back)+'<div class="ng-sum"><i class="ng-sw" style="width:28px;height:28px;background:#'+esc(spColor(s))+'"></i>'
+    +'<div class="ng-pick-meta"><b>#'+Number(s.id)+' · '+esc(s.vendor||'—')+' · '+esc(s.name||'—')+'</b>'
+    +'<span>'+esc(s.material||'—')+' · '+Math.round(s.remainingG||0)+' g</span></div></div>'
+    +'<p class="hint">'+(D&&D.tagUid?scTr('Create a new spool from this spool and link the present tag.','Neue Spule aus dieser Spule erstellen und den vorhandenen Tag verknüpfen.','Créer une nouvelle bobine à partir de celle-ci et lier le tag présent.')
+      :scTr('Create a new spool from this spool.','Neue Spule aus dieser Spule erstellen.','Créer une nouvelle bobine à partir de celle-ci.'))+'</p>'
+    +'<div class="grid" style="margin-bottom:14px">'
+    +'<div class="field"><label>'+L.initW+'</label><input type="number" id="cp-wt" min="0" value="'+esc(w)+'"></div>'
+    +'<div class="field"><label>'+L.tareW+'</label><input type="number" id="cp-sw" min="0" value="'+esc(sw)+'"></div></div>'
+    +'<div class="ng-actions"><button type="button" id="cp-go" onclick="doCopySpool()">'+scTr('Create copy','Kopie erstellen','Créer la copie')+'</button>'
+    +(!SP_BY_ID?'<button type="button" class="quiet" onclick="linkChosenSpool()">'+(D&&D.tagUid?scTr('Link tag to this spool','Tag mit dieser Spule verknüpfen','Lier le tag à cette bobine'):L.loadAssign)+'</button>':'')
+    +'</div>';
+  spSet(spTitleForChoice(),h);
+}
+function spTitleForChoice(){return SP_BY_ID?L.copyId:spTitle();}
+async function doCopySpool(){
+  const s=SP_CHOSEN;if(!s)return;
+  const btn=$('cp-go');if(btn&&btn.disabled)return;
+  if(btn)btn.disabled=true;
+  const uid=(D&&D.tagUid)||'';
+  const body={filamentId:s.filamentId||0,templateSpoolId:s.id,initialWeight:Number($('cp-wt').value)||1000,spoolWeight:Number($('cp-sw').value)||0,price:0,uid:uid};
+  const r=await post('/api/scale/create',JSON.stringify(body));
+  if(btn)btn.disabled=false;
+  if(r.ok){flash('sc-msg',WS.ok,false,4000);closeDrawer();poll();}
+  else flash('dr-msg',r.d&&r.d.error?r.d.error:WS.err,true,4000);
+}
+function linkChosenSpool(){if(SP_CHOSEN)doAssignId(SP_CHOSEN.id);}
 
 // Inline New from Database picker (keeps top two cards visible)
+function syncDbAvailability(){
+  const b=$('db-menu-btn');
+  if(!b){return;}
+  const off=!!(D&&D.fdbInactive);
+  b.disabled=off;
+  const sub=b.querySelector('span');
+  const text=off?(D.fdbInactiveMsg||L.fdbOff):L.fromDbSub;
+  if(sub&&sub.textContent!==text)sub.textContent=text;
+}
+function markDbResult(d){
+  if(d&&d.inactive&&D){D.fdbInactive=true;D.fdbInactiveMsg=d.error||L.fdbOff;}
+}
 function openDbPicker(){
+  if(D&&D.fdbInactive){syncDbAvailability();return;}
   FDB_M='';FDB_MAT='';FDB_ENTRIES=null;FDB_E=null;
   showDrawer('assign',L.fromDb+' · '+L.pickVendor,'<div class="ng-pick-head"><button type="button" class="quiet" onclick="openAssignMenu()">&#8592; '+L.back+'</button></div><p class="hint">'+L.loading+'</p>');
   pollDbMakers();
 }
 function pollDbMakers(){
   if(openPanel!=='assign')return;
-  fetch('/api/scale/fdb',{cache:'no-store'}).then(r=>r.json()).then(d=>{
+  const seq=drawerSeq;
+  fetch('/api/scale/fdb',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(seq!==drawerSeq||openPanel!=='assign')return;markDbResult(d);
     if(!d||!d.ok){$('dr-body').innerHTML='<div class="ng-pick-head"><button type="button" class="quiet" onclick="openAssignMenu()">&#8592; '+L.back+'</button></div><p class="hint">'+(d&&d.error?esc(d.error):WS.err)+'</p>';return;}
     if(d.loading){setTimeout(pollDbMakers,800);return;}
     FDB_MAKERS=d.makers||[];renderDbMakers('');
-  }).catch(()=>{$('dr-body').innerHTML='<div class="ng-pick-head"><button type="button" class="quiet" onclick="openAssignMenu()">&#8592; '+L.back+'</button></div><p class="hint">'+WS.err+'</p>';});
+  }).catch(()=>{if(seq!==drawerSeq||openPanel!=='assign')return;$('dr-body').innerHTML='<div class="ng-pick-head"><button type="button" class="quiet" onclick="openAssignMenu()">&#8592; '+L.back+'</button></div><p class="hint">'+WS.err+'</p>';});
 }
 function renderDbMakers(q){
   $('dr-title').textContent=L.fromDb+' · '+L.pickVendor;
@@ -651,6 +907,7 @@ function renderDbMakers(q){
   const inp=$('db-q');if(inp&&q){inp.focus();inp.setSelectionRange(q.length,q.length);}
 }
 function pickDbMaker(m){
+  drawerSeq++;
   FDB_M=m;
   $('dr-title').textContent=L.fromDb+' · '+L.pickMat;
   $('dr-body').innerHTML='<div class="ng-pick-head"><button type="button" class="quiet" onclick="renderDbMakers(\'\')">&#8592; '+L.back+'</button><span class="pill">'+esc(m)+'</span></div><p class="hint">'+L.loading+'</p>';
@@ -658,7 +915,8 @@ function pickDbMaker(m){
 }
 function pollDbMats(){
   if(openPanel!=='assign'||!FDB_M)return;
-  fetch('/api/scale/fdb?maker='+encodeURIComponent(FDB_M),{cache:'no-store'}).then(r=>r.json()).then(d=>{
+  const seq=drawerSeq;
+  fetch('/api/scale/fdb?maker='+encodeURIComponent(FDB_M),{cache:'no-store'}).then(r=>r.json()).then(d=>{if(seq!==drawerSeq||openPanel!=='assign')return;markDbResult(d);
     if(!d||!d.ok){$('dr-body').innerHTML='<div class="ng-pick-head"><button type="button" class="quiet" onclick="renderDbMakers(\'\')">&#8592; '+L.back+'</button></div><p class="hint">'+(d&&d.error?esc(d.error):WS.err)+'</p>';return;}
     if(d.loading){setTimeout(pollDbMats,800);return;}
     const mats=d.materials||[];
@@ -673,9 +931,10 @@ function pollDbMats(){
       h+='</div>';
     }
     $('dr-body').innerHTML=h;
-  }).catch(()=>{$('dr-body').innerHTML='<p class="hint">'+WS.err+'</p>';});
+  }).catch(()=>{if(seq!==drawerSeq||openPanel!=='assign')return;$('dr-body').innerHTML='<p class="hint">'+WS.err+'</p>';});
 }
 function pickDbMat(mat){
+  drawerSeq++;
   FDB_MAT=mat;
   $('dr-title').textContent=L.fromDb+' · '+L.pickFil;
   $('dr-body').innerHTML='<div class="ng-pick-head"><button type="button" class="quiet" onclick="pickDbMaker(FDB_M)">&#8592; '+L.back+'</button><span class="pill">'+esc(FDB_M)+' · '+esc(mat)+'</span></div><p class="hint">'+L.loading+'</p>';
@@ -683,11 +942,12 @@ function pickDbMat(mat){
 }
 function pollDbEntries(){
   if(openPanel!=='assign'||!FDB_M||!FDB_MAT)return;
-  fetch('/api/scale/fdb?maker='+encodeURIComponent(FDB_M)+'&material='+encodeURIComponent(FDB_MAT),{cache:'no-store'}).then(r=>r.json()).then(d=>{
+  const seq=drawerSeq;
+  fetch('/api/scale/fdb?maker='+encodeURIComponent(FDB_M)+'&material='+encodeURIComponent(FDB_MAT),{cache:'no-store'}).then(r=>r.json()).then(d=>{if(seq!==drawerSeq||openPanel!=='assign')return;markDbResult(d);
     if(!d||!d.ok){$('dr-body').innerHTML='<div class="ng-pick-head"><button type="button" class="quiet" onclick="pickDbMaker(FDB_M)">&#8592; '+L.back+'</button></div><p class="hint">'+(d&&d.error?esc(d.error):WS.err)+'</p>';return;}
     if(d.loading){setTimeout(pollDbEntries,800);return;}
     FDB_ENTRIES=d.items||[];renderDbEntries('');
-  }).catch(()=>{$('dr-body').innerHTML='<p class="hint">'+WS.err+'</p>';});
+  }).catch(()=>{if(seq!==drawerSeq||openPanel!=='assign')return;$('dr-body').innerHTML='<p class="hint">'+WS.err+'</p>';});
 }
 function renderDbEntries(q){
   const qq=(q||'').trim().toLowerCase();
@@ -739,12 +999,99 @@ function doDbCreate(){
 }
 
 function doTare(){post('/api/scale/tare','').then(r=>{flash('sc-msg',r.ok?L.tareOk:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);poll();});}
-function doSave(){post('/api/scale/save','').then(r=>{flash('sc-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);poll();});}
-function doFull(){post('/api/scale/full','').then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);poll();});}
-function doUnlink(){post('/api/scale/unlink','').then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
-function doArchive(defFree){const cb=$('mi-free');const free=cb?cb.checked:(defFree!==false);post('/api/scale/archive',JSON.stringify({freeTag:free})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
-function doAssign(){const id=+$('as-id').value;if(!id){flash('dr-msg','Enter a valid Spool ID',true,3000);return;}doAssignId(id);}
-function doAssignId(id){post('/api/scale/assign',JSON.stringify({id:id})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
+function doSave(){if(!D||!D.hasSpool||!D.scaleFitted||!D.scaleReady||!D.stable)return;post('/api/scale/save','').then(r=>{flash('sc-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);poll();});}
+function doFull(){post('/api/scale/full','').then(r=>{flash('wo-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);poll();});}
+let destructivePending=false;
+function askArchiveTag(text,release,keep,cancel){
+  if(typeof ASK!=='undefined'&&ASK&&ASK.done)ASK.done(false);
+  return new Promise(resolve=>{
+    const prev=document.activeElement;
+    const b=document.createElement('div');b.className='ask open';
+    const ac=document.createElement('div');ac.className='ac';ac.style.maxWidth='480px';
+    ac.setAttribute('role','dialog');ac.setAttribute('aria-modal','true');ac.setAttribute('aria-describedby','archive-askt');
+    const p=document.createElement('p');p.id='archive-askt';p.textContent=text;ac.appendChild(p);
+    const row=document.createElement('div');row.className='inrow';
+    row.style.display='flex';row.style.flexDirection='column';row.style.alignItems='stretch';row.style.gap='8px';
+    function done(v){if(!b.isConnected)return;b.remove();if(prev&&prev.focus){try{prev.focus();}catch(x){}}resolve(v);}
+    [[release,'release',''],[keep,'keep','quiet'],[cancel,'cancel','quiet']].forEach(o=>{
+      const btn=document.createElement('button');btn.type='button';btn.textContent=o[0];btn.className=o[2];
+      btn.addEventListener('click',()=>done(o[1]));row.appendChild(btn);
+    });
+    ac.appendChild(row);b.appendChild(ac);document.body.appendChild(b);
+    const bs=Array.from(row.querySelectorAll('button'));
+    b.addEventListener('click',e=>{if(e.target===b)done('cancel');});
+    b.addEventListener('keydown',e=>{
+      if(e.key==='Escape'){e.preventDefault();done('cancel');}
+      else if(e.key==='Tab'){
+        e.preventDefault();const i=bs.indexOf(document.activeElement);
+        bs[(i+(e.shiftKey?bs.length-1:1))%bs.length].focus();
+      }
+    });
+    bs[2].focus();
+  });
+}
+async function confirmSpoolAction(archive){
+  if(destructivePending||!D||!D.spool)return;
+  const s=D.spool,id=s.id,uid=D.tagUid||'';
+  const de=L.archive==='Archivieren',fr=L.archive==='Archiver';
+  const tr=(en,d,f)=>de?d:fr?f:en;
+  const name='#'+id+' '+[s.vendor,s.name].filter(Boolean).join(' ');
+  const tag=uid||tr('no tag on the reader','kein Tag auf dem Lesegerät','aucune étiquette sur le lecteur');
+  const linked=(s.boundUids||0)>0||!!(D.tagPresent&&uid);
+  destructivePending=true;
+  try{
+    let ok=false,free=false;
+    if(archive){
+      const text=tr('Archive spool ','Spule archivieren: ','Archiver la bobine : ')+name+'?';
+      if(linked){
+        const question=text+'\n\n'+tr('Also release the NFC/RFID tag? All tags of this spool will be unlinked.','Auch den NFC-/RFID-Tag freigeben? Alle Tags werden von der Spule getrennt.','Libérer aussi le tag NFC/RFID ? Tous les tags de cette bobine seront dissociés.')+(uid?'\n'+tr('Tag UID: ','Tag-UID: ','UID du tag : ')+uid:'');
+        const choice=await askArchiveTag(question,
+          tr('Archive and release tag','Archivieren und Tag freigeben','Archiver et libérer le tag'),
+          tr('Archive, keep tag','Archivieren, Tag behalten','Archiver, conserver le tag'),
+          tr('Cancel','Abbrechen','Annuler'));
+        ok=choice==='release'||choice==='keep';free=choice==='release';
+      }else ok=await ask(text,L.archive,true,'');
+    }else{
+      let text=tr('Unlink tag from spool ','Tag von Spule lösen: ','Dissocier l’étiquette de la bobine : ')+name+'?'
+        +'\n'+tr('Tag UID: ','Tag-UID: ','UID de l’étiquette : ')+tag;
+      if((s.boundUids||0)>1)text+='\n'+tr('All tags linked to this spool will be unlinked.','Alle verknüpften Tags dieser Spule werden gelöst.','Toutes les étiquettes liées à cette bobine seront dissociées.');
+      ok=await ask(text,L.unlink,true,'');
+    }
+    if(!ok)return;
+    if(!D||!D.spool||D.spool.id!==id||(D.tagUid||'')!==uid){
+      flash('sc-msg',tr('The spool or tag has changed. Action cancelled.','Die Spule oder der Tag hat sich geändert. Aktion abgebrochen.','La bobine ou l’étiquette a changé. Action annulée.'),true,4000);
+      return;
+    }
+    const payload=archive?{id:id,uid:uid,freeTag:free}:{id:id,uid:uid};
+    const r=await post(archive?'/api/scale/archive':'/api/scale/unlink',JSON.stringify(payload));
+    flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);
+    if(r.ok){closeDrawer();poll();}
+  }finally{destructivePending=false;}
+}
+function doUnlink(){return confirmSpoolAction(false);}
+function doArchive(){return confirmSpoolAction(true);}
+function doAssign(){const id=+$('as-id').value;if(!id||id<1){flash('dr-msg','Enter a valid Spool ID',true,3000);return;}doAssignId(id);}
+async function doAssignId(id){
+  const uid=(D&&D.tagUid)||'';
+  const done=r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}};
+  const payload={id:id};
+  if(D)payload.uid=uid;
+  let r=await post('/api/scale/assign',JSON.stringify(payload));
+  if(!r.ok&&r.d&&r.d.conflictSpool){
+    const from=Number(r.d.conflictSpool);
+    const text=scTr('This tag is linked to spool #'+from+'. Move it to spool #'+id+'?',
+      'Dieser Tag ist mit Spule #'+from+' verknüpft. Zu Spule #'+id+' verschieben?',
+      'Cette étiquette est liée à la bobine #'+from+'. La déplacer vers la bobine #'+id+' ?')+'\nUID: '+uid;
+    const yes=await ask(text,scTr('Move tag','Tag verschieben','Déplacer l’étiquette'),true,'');
+    if(!yes)return;
+    if(!D||(D.tagUid||'')!==uid){
+      flash('dr-msg',scTr('The tag has changed. Action cancelled.','Der Tag hat sich geändert. Aktion abgebrochen.','L’étiquette a changé. Action annulée.'),true,4000);
+      return;
+    }
+    r=await post('/api/scale/assign',JSON.stringify({id:id,uid:uid,moveFrom:from}));
+  }
+  done(r);
+}
 function doCreate(){if(!PICK_F){flash('dr-msg',WS.err,true,3000);return;}const wt=+$('cr-wt').value||1000,sw=+$('cr-tare').value||0,pr=+$('cr-pr').value||0;const btn=$('cr-go');if(btn)btn.disabled=true;post('/api/scale/create',JSON.stringify({filamentId:PICK_F.id||0,templateSpoolId:PICK_F.tpl||0,initialWeight:wt,spoolWeight:sw,price:pr})).then(r=>{if(btn)btn.disabled=false;flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
 function doClearLifted(){post('/api/scale/clear','').then(()=>{closeDrawer();poll();});}
 
@@ -781,24 +1128,37 @@ function syncDrawerBack(){
   const head=document.querySelector('#ng-drawer .ng-dhead');
   if(!head)return;
   const title=$('dr-title');
+  const close=$('dr-close');
+  if(close)close.hidden=(openPanel==='assign'||openPanel==='info'||openPanel==='weight');
   const found=[...document.querySelectorAll('#dr-body button')].find(b=>b.closest('.ng-pick-head') && b.textContent.indexOf(L.back)>=0);
   const prev=$('dr-back');
-  if(!found){
-    if(prev && prev.parentNode===head && !syncDrawerBack.moved){prev.remove();head.classList.remove('has-back');}
+  if(found){
+    if(prev && prev.parentNode===head) prev.remove();
+    found.id='dr-back';
+    found.hidden=false;
+    head.insertBefore(found, title);
+    head.classList.add('has-back');
     return;
   }
-  if(prev && prev.parentNode===head) prev.remove();
-  found.id='dr-back';
-  found.hidden=false;
-  syncDrawerBack.moved=true;
-  head.insertBefore(found, title);
+  if(openPanel!=='assign'||$('dr-body').querySelector('.ng-menu')){
+    if(prev && prev.parentNode===head) prev.remove();
+    head.classList.remove('has-back');
+    return;
+  }
+  // Every subview of New / Copy must remain navigable, including after an error.
+  if(!prev){
+    const b=document.createElement('button');
+    b.type='button';b.className='quiet';b.id='dr-back';
+    b.textContent='← '+L.back;
+    b.onclick=()=>openAssignMenu();
+    head.insertBefore(b,title);
+  }
   head.classList.add('has-back');
-  setTimeout(()=>{syncDrawerBack.moved=false;},0);
 }
 let prevScaleState='';
 function render(d){
   const stNow=stateOf(d);
-  try{renderScale(d,stNow);}finally{prevScaleState=stNow;}
+  try{renderScale(d,stNow);syncDbAvailability();}finally{prevScaleState=stNow;}
 }
 function renderScale(d,st){
   D=d;
@@ -818,25 +1178,26 @@ function renderScale(d,st){
     $('ng-lift-b').textContent=L.backHome;
   }else{lb.style.display='none';}
 
-  const lc=$('ng-left'),rc=$('ng-right'),sid=$('sp-id'),l1=$('sp-l1'),l2=$('sp-l2'),sub=$('sp-sub'),mat=$('sp-mat'),hint=$('sp-hint');
+  const lc=$('ng-left'),rc=$('ng-right');
   lc.classList.toggle('static',st==='empty');
-  rc.classList.toggle('static',st!=='spool');
+  rc.classList.add('static');
+  renderLeftCard(d,st);
+  openWeightOpts();
   if(st==='spool'){
-    const s=d.spool,hex=(s.colorHex||'3B82F6').replace('#',''),fg=fgFor(hex);
-    lc.style.background='#'+hex;lc.style.color=fg;lc.style.borderColor='rgba(255,255,255,.15)';
-    $('sp-kick').style.color=fg;sid.style.display='inline-flex';sid.textContent='#'+s.id;
-    l1.textContent=s.vendor||'—';l2.style.display='block';l2.textContent=s.name||'—';
-    sub.textContent=s.location||'';mat.style.display='inline-flex';mat.textContent=s.material||'—';
-    hint.textContent=L.tapInfo;
+    const s=d.spool;
     // A spool that became known replaces the cards for an unidentified one.
     syncPick(st);
     if(prevScaleState&&prevScaleState!=='spool'&&openPanel!==''&&openPanel!=='info'&&openPanel!=='weight'){
       closeDrawer();
     }
-    // Automatically show More Info card below when a spool is placed
-    if(openPanel===''&&infoDismissedId!==s.id){
+    // A recognised spool always shows More Info from the live data already
+    // received. Opening it sends no request; locations load only on Change.
+    infoDismissedId=0;
+    if(d.liftedMs>0){
+      if(openPanel==='info')closeDrawer();
+    }else if(openPanel===''||openPanel==='assign'){
       openMoreInfo();
-    }else if(openPanel==='info'&&lastInfoSpoolId!==s.id){
+    }else if(openPanel==='info'&&(lastInfoSpoolId!==s.id||!$('ng-drawer').classList.contains('open'))){
       openMoreInfo();
     }
   }else{
@@ -851,11 +1212,6 @@ function renderScale(d,st){
     }
     if(st==='empty') assignDismissed='';
     syncPick(st);
-    lc.style.background='var(--surface)';lc.style.color='var(--ink)';lc.style.borderColor='var(--line)';
-    $('sp-kick').style.color='';sid.style.display='none';l2.style.display='none';mat.style.display='none';
-    if(st==='unknown_tag'){const chk=!!d.lookupBusy;l1.textContent=chk?L.checking:L.unkTag;sub.textContent='UID: '+(d.tagUid||'—');hint.textContent=chk?'':L.tapNew;}
-    else if(st==='no_tag'){l1.textContent=L.noTag;sub.textContent=L.noTagSub;hint.textContent=L.tapId;}
-    else{l1.textContent=L.noSpool;sub.textContent=L.placeSpool;hint.textContent='';}
   }
 
   const wtReady=d.scaleFitted&&d.scaleReady;
@@ -870,7 +1226,7 @@ function renderScale(d,st){
   $('wt-pct').textContent=(st==='spool'&&wtReady)?(pct+' %'):'-- %';
   const sb=$('btn-save');
   if(st==='spool'){
-    sb.disabled=!wtReady;
+    sb.disabled=!wtReady||!d.stable;
     sb.textContent=L.saveLbl;
     sb.classList.remove('hint');
   }else{
@@ -893,16 +1249,43 @@ $('btn-save').addEventListener('click',e=>{
 });
 $('ng-left').addEventListener('click',()=>{
   const st=stateOf(D);
-  if(st==='spool'){if(openPanel==='info')closeDrawer(true);else{infoDismissedId=0;openMoreInfo();}}
+  if(st==='spool'){infoDismissedId=0;if(openPanel!=='info'&&!(D&&D.liftedMs>0))openMoreInfo();}
   else if(st==='unknown_tag'||st==='no_tag'){if(openPanel==='assign')closeDrawer(true);else{assignDismissed='';openAssignMenu();}}
 });
-$('ng-right').addEventListener('click',()=>{
-  const st=stateOf(D);
-  if(st==='spool'){if(openPanel==='weight')closeDrawer();else openWeightOpts();}
-  // Without a spool on the scale, clicking the card body does nothing; only #btn-save tares.
-});
+// The right card no longer toggles a panel. Saving and taring use their buttons only.
 </script>)JS");
   return h;
+}
+
+static bool scaleActionMatches(WebServer &srv) {
+  if (srv.arg("plain").length() == 0) return true;
+  JsonDocument expected;
+  if (deserializeJson(expected, srv.arg("plain")) != DeserializationError::Ok) {
+    srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid request\"}");
+    return false;
+  }
+  if (!expected["id"].isNull() && (expected["id"] | 0) != sm_id) {
+    srv.send(409, "application/json", "{\"ok\":false,\"error\":\"The spool on the scale has changed\"}");
+    return false;
+  }
+  if (!expected["uid"].isNull()) {
+    const char *uid = expected["uid"] | "";
+    if (strcmp(uid, activeTagUid()) != 0) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"The tag on the reader has changed\"}");
+      return false;
+    }
+  }
+  return true;
+}
+
+static void scaleLinkConflict(WebServer& srv, int holder) {
+  JsonDocument out;
+  out["ok"] = false;
+  out["conflictSpool"] = holder;
+  out["error"] = String("The tag is linked to spool #") + String(holder);
+  String json;
+  serializeJson(out, json);
+  srv.send(409, "application/json", json);
 }
 
 static void routes(WebServer &srv) {
@@ -970,6 +1353,7 @@ static void routes(WebServer &srv) {
       srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No spool selected\"}");
       return;
     }
+    if (!scaleActionMatches(srv)) return;
     unlinkTagOnReader(sm_id, true);
     if (tagBindingFailedOnNetwork()) {
       srv.send(502, "application/json", "{\"ok\":false,\"error\":\"Network error\"}");
@@ -991,11 +1375,13 @@ static void routes(WebServer &srv) {
     deserializeJson(doc, srv.arg("plain"));
     const bool freeTag = doc["freeTag"] | true;
     const int id = sm_id;
+    const bool bound = smBoundUidCount() > 0;
+    if (!scaleActionMatches(srv)) return;
     if (!patchArchiveSpool()) {
       srv.send(502, "application/json", "{\"ok\":false,\"error\":\"Archive failed\"}");
       return;
     }
-    if (freeTag && activeTagUid()[0]) {
+    if (freeTag && (activeTagUid()[0] || bound)) {
       unlinkTagOnReader(id, true);
     }
     srv.send(200, "application/json", "{\"ok\":true}");
@@ -1014,8 +1400,46 @@ static void routes(WebServer &srv) {
       return;
     }
     const char *uid = activeTagUid();
+    if (!doc["uid"].isNull()) {
+      const char *expected = doc["uid"] | "";
+      if (strcmp(expected, uid) != 0) {
+        srv.send(409, "application/json", R"json({"ok":false,"error":"The tag on the reader has changed"})json");
+        return;
+      }
+    }
+    const int moveFrom = doc["moveFrom"] | 0;
+    if (uid[0] && backendIsFilaMan()) {
+      int status = 0;
+      const int holder = filamanFindTagHolder(backendBaseUrl(), filamanApiKey(), uid, &status);
+      if (status != 200) {
+        srv.send(502, "application/json", R"json({"ok":false,"error":"Could not check the tag"})json");
+        return;
+      }
+      if (holder > 0 && holder != id) {
+        if (moveFrom != holder) {
+          scaleLinkConflict(srv, holder);
+          return;
+        }
+        const int released = filamanReleaseTagFrom(backendBaseUrl(), filamanApiKey(), holder, uid);
+        if (released < 200 || released >= 300) {
+          srv.send(502, "application/json", R"json({"ok":false,"error":"Could not move the tag"})json");
+          return;
+        }
+      }
+    } else if (uid[0] && moveFrom > 0) {
+      // The user confirmed moving a tag that Spoolman reported on another spool.
+      const int released = backendUnlinkTag(cfg_spoolman_base, moveFrom, tagNativeUid(uid));
+      if (released < 200 || released >= 300) {
+        srv.send(502, "application/json", R"json({"ok":false,"error":"Could not move the tag"})json");
+        return;
+      }
+    }
     if (uid[0]) {
       if (!patchSpoolTag(id, uid)) {
+        if (!backendIsFilaMan() && moveFrom <= 0 && sm_tag_conflict_spool > 0) {
+          scaleLinkConflict(srv, sm_tag_conflict_spool);
+          return;
+        }
         srv.send(409, "application/json", "{\"ok\":false,\"error\":\"Could not link tag\"}");
         return;
       }
@@ -1043,6 +1467,9 @@ static void routes(WebServer &srv) {
     filter[0]["archived"] = true;
     filter[0]["remaining_weight"] = true;
     filter[0]["location"] = true;
+    filter[0]["filament"]["id"] = true;
+    filter[0]["filament"]["spool_weight"] = true;
+    filter[0]["spool_weight"] = true;
     filter[0]["filament"]["name"] = true;
     filter[0]["filament"]["material"] = true;
     filter[0]["filament"]["color_hex"] = true;
@@ -1069,11 +1496,49 @@ static void routes(WebServer &srv) {
       it["name"]     = fil["name"] | "";
       it["material"] = fil["material"] | "";
       it["color"]    = fil["color_hex"] | "3B82F6";
+      it["filamentId"] = fil["id"] | 0;
+      it["weight"] = fil["weight"] | 1000.0f;
+      it["spoolWeight"] = spoolTare(sp);
       it["vendor"]   = fil["vendor"]["name"] | "";
     }
     String json;
     serializeJson(out, json);
     scaleCacheStore(srv, cacheSlot, 0, json);
+  });
+
+  srv.on("/api/scale/spool", HTTP_GET, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, label())) return;
+    const int id = srv.arg("id").toInt();
+    if (id <= 0) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid spool ID\"}");
+      return;
+    }
+    JsonDocument raw(&s_web_alloc);
+    DeserializationError err = DeserializationError::Ok;
+    const int code = backendGetSpoolJson(cfg_spoolman_base, id, raw, 8000, &err);
+    if (code != 200 || err) {
+      srv.send(code == 404 ? 404 : 502, "application/json",
+               code == 404 ? "{\"ok\":false,\"error\":\"Spool not found\"}"
+                           : "{\"ok\":false,\"error\":\"Could not read spool\"}");
+      return;
+    }
+    JsonDocument out;
+    out["ok"] = true;
+    JsonObject it = out["spool"].to<JsonObject>();
+    JsonObjectConst sp = raw.as<JsonObjectConst>();
+    JsonObjectConst fil = sp["filament"];
+    it["id"] = id;
+    it["filamentId"] = fil["id"] | 0;
+    it["remainingG"] = sp["remaining_weight"] | 0.0f;
+    it["name"] = fil["name"] | "";
+    it["material"] = fil["material"] | "";
+    it["color"] = fil["color_hex"] | "";
+    it["vendor"] = fil["vendor"]["name"] | "";
+    it["weight"] = fil["weight"] | 1000.0f;
+    it["spoolWeight"] = spoolTare(raw.as<JsonVariantConst>());
+    String json;
+    serializeJson(out, json);
+    srv.send(200, "application/json", json);
   });
 
   srv.on("/api/scale/fdb", HTTP_GET, [&srv]() {
@@ -1082,27 +1547,39 @@ static void routes(WebServer &srv) {
       srv.send(200, "application/json", "{\"ok\":false,\"error\":\"Filament database not supported\"}");
       return;
     }
-    static uint8_t fdb_failures = 0;
-    static uint32_t fdb_failed_ms = 0;
-    static uint32_t fdb_gen = 0;
-    if (fdb_gen != backendGeneration()) { fdb_gen = backendGeneration(); fdb_failures = 0; }
-    if (fdbState() == FDB_DONE) {
-      const int fc = fdbResultCode();
-      if (fc >= 200 && fc < 300) fdb_failures = 0;
-      else {
-        if (fdb_failures < 255) fdb_failures++;
-        fdb_failed_ms = millis();
-      }
-      fdbTake();
-    }
+    if (fdbState() == FDB_DONE) fdbTake();
     if (fdbState() == FDB_RUNNING) {
       srv.send(200, "application/json", "{\"ok\":true,\"loading\":true}");
       return;
     }
-    if (fdb_failures &&
-        (uint32_t)(millis() - fdb_failed_ms) < backendBackoffMs(10000U, fdb_failures, 180000U)) {
-      srv.send(503, "application/json", "{\"ok\":false,\"error\":\"Filament database unavailable, try again later\"}");
-      return;
+    {
+      const String maker = srv.arg("maker");
+      const String mat = srv.arg("material");
+      const FdbJob job = !maker.length() ? FDB_JOB_INDEX : (!mat.length() ? FDB_JOB_PAIRS : FDB_JOB_ENTRIES);
+      const int failed = fdbCachedFailure(job, maker.c_str(), mat.c_str());
+      if (failed) {
+        JsonDocument out;
+        out["ok"] = false;
+        const bool inactive = fdbInactive();
+        out["inactive"] = inactive;
+        if (inactive) {
+          out["error"] = backendIsFilaMan()
+            ? (g_lang == LANG_DE ? "FilamentDB-Plugin ist in FilaMan nicht aktiv"
+               : g_lang == LANG_FR ? "Plugin FilamentDB non actif dans FilaMan"
+               : "FilamentDB plugin not active in FilaMan")
+            : (g_lang == LANG_DE ? "Filament-Datenbank auf diesem Server nicht verfügbar"
+               : g_lang == LANG_FR ? "Base de filaments indisponible sur ce serveur"
+               : "Filament database not available on this server");
+        } else {
+          out["error"] = g_lang == LANG_DE ? "Filament-Datenbank nicht verfügbar, bitte später erneut versuchen"
+            : g_lang == LANG_FR ? "Base de filaments indisponible, réessayez plus tard"
+            : "Filament database unavailable, try again later";
+        }
+        String json;
+        serializeJson(out, json);
+        srv.send(inactive ? 200 : 503, "application/json", json);
+        return;
+      }
     }
     if (!fdbIndexReady()) {
       if (!fdbStartIndex()) {
@@ -1173,7 +1650,7 @@ static void routes(WebServer &srv) {
     // asking again on every poll.
     if (strcasecmp(s_fdb_entries_maker, maker.c_str()) != 0 ||
         strcasecmp(s_fdb_entries_mat, mat.c_str()) != 0 ||
-        (fdbEntryCount() == 0 && (uint32_t)(millis() - s_fdb_entries_ms) >= 60000UL)) {
+        (fdbEntryCount() == 0 && (uint32_t)(millis() - s_fdb_entries_ms) >= 600000UL)) {
       s_fdb_entries_ms = millis();
       snprintf(s_fdb_entries_maker, sizeof(s_fdb_entries_maker), "%s", maker.c_str());
       snprintf(s_fdb_entries_mat, sizeof(s_fdb_entries_mat), "%s", mat.c_str());
@@ -1268,6 +1745,42 @@ static void routes(WebServer &srv) {
       srv.send(503, "application/json", "{\"ok\":false,\"error\":\"Backend not configured\"}");
       return;
     }
+    if (filamentCatalogSupported()) {
+      const int code = filamentCatalogLoad();
+      if (code != 200) {
+        JsonDocument err;
+        err["ok"] = false;
+        err["error"] = code == -8 ? String("Not enough memory, try again later")
+                     : code == -91 ? String("Filament list is loading, try again in a moment")
+                     : String("Filament list unavailable (") + code + ")";
+        String json;
+        serializeJson(err, json);
+        srv.send(503, "application/json", json);
+        return;
+      }
+      JsonDocument out(&s_web_alloc);
+      out["ok"] = true;
+      out["fallback"] = filamentCatalogFallback();
+      JsonArray items = out["items"].to<JsonArray>();
+      for (int i = 0; i < filamentCatalogCount(); ++i) {
+        const CatalogFilament* c = filamentCatalogAt(i);
+        if (!c) break;
+        JsonObject it = items.add<JsonObject>();
+        it["id"] = c->id;
+        it["tpl"] = c->template_id;
+        it["vendor"] = String(c->vendor);
+        it["name"] = String(c->name);
+        it["material"] = String(c->material);
+        it["color"] = String(c->color);
+        it["weight"] = c->weight;
+        it["spoolWeight"] = c->spool_weight;
+        it["price"] = c->price;
+      }
+      String json;
+      serializeJson(out, json);
+      srv.send(200, "application/json", json);
+      return;
+    }
     const int cacheSlot = SWC_FILAMENTS;
     if (scaleCacheSend(srv, cacheSlot)) return;
     JsonDocument filter;
@@ -1337,6 +1850,13 @@ static void routes(WebServer &srv) {
     if (fid <= 0 && tplId <= 0) {
       srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid filament\"}");
       return;
+    }
+    if (!doc["uid"].isNull()) {
+      const char *expected = doc["uid"] | "";
+      if (strcmp(expected, activeTagUid()) != 0) {
+        srv.send(409, "application/json", R"json({"ok":false,"error":"The tag on the reader has changed"})json");
+        return;
+      }
     }
     int newId = 0;
     float rem = initW;

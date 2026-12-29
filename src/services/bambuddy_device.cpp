@@ -26,7 +26,8 @@
 #define BB_REGISTER_RETRY_MS  30000
 // Live weight for the web interface. At most one per second, and only when
 // the reading moved or settled (bb_weight_report.h).
-#define BB_WEIGHT_MIN_GAP_MS   1000
+#define BB_WEIGHT_MIN_GAP_MS   10000
+// The central limit is 30 requests per minute; live weight is non-essential.
 
 static bool          s_registered      = false;
 static unsigned long s_last_register_ms = 0;

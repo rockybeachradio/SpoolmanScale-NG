@@ -842,7 +842,19 @@ static bool startJob(FdbJob job) {
   return fdbStartEntries(fdbMaker(s_maker)->name, s_material);
 }
 
+static void showLoadFailure(FdbJob job, int code);
+
 static void startLoad(FdbJob job) {
+  const FdbMaker* mk = job == FDB_JOB_INDEX ? nullptr : fdbMaker(s_maker);
+  const int cached = fdbCachedFailure(job, mk ? mk->name : nullptr,
+                                      job == FDB_JOB_ENTRIES ? s_material : nullptr);
+  if (cached) {
+    s_want = s_wait = FDB_JOB_NONE;
+    linkWaitCardHide();
+    if (job == FDB_JOB_PAIRS) s_step = DBP_MATERIAL;
+    showLoadFailure(job, cached);
+    return;
+  }
   const bool started = startJob(job);
   s_want = started ? FDB_JOB_NONE : job;
   if (!started) {

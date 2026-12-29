@@ -15,6 +15,7 @@
 #include "lang.h"
 #include "navigation.h"
 #include "services/backend.h"
+#include "services/backend_http.h"
 #include "services/user_options.h"
 #include "services/wifi_manager.h"
 #include "system_screen.h"
@@ -38,6 +39,9 @@ DiagRow s_row_wifi    = {};
 DiagRow s_row_backend = {};
 DiagRow s_row_mem     = {};
 DiagRow s_row_sys     = {};
+lv_obj_t *s_requests = nullptr;
+uint32_t s_requests_at = 0;
+uint32_t s_requests_hash = 0;
 
 const char *resetReasonShort(esp_reset_reason_t r) {
   switch (r) {
@@ -182,6 +186,28 @@ void refreshDiagnostics() {
   snprintf(sub, sizeof(sub), "%s  ·  %u MHz  ·  Reset: %s",
            FW_VERSION, (unsigned)ESP.getCpuFreqMHz(), resetReasonShort(esp_reset_reason()));
   setRow(s_row_sys, UI_COL_INK_SOFT, badge, sub);
+struct RequestText { String text; };
+  // Backend request counters, local data only.
+  if (s_requests && (s_requests_at == 0 || millis() - s_requests_at >= 3000U)) {
+    s_requests_at = millis() ? millis() : 1;
+    RequestText rt;
+    backendRequestStatsVisit([](const BackendRequestStat &r, void *ctx) {
+      String &t = static_cast<RequestText *>(ctx)->text;
+      if (t.length()) t += '\n';
+      t += r.endpoint;
+      t += "   ";
+      t += String(r.count);
+      t += "   ";
+      t += r.last < 0 ? String("Error ") + r.last : r.last == 0 ? String("...") : String("HTTP ") + r.last;
+    }, &rt);
+    if (!rt.text.length()) rt.text = "—";
+    uint32_t hash = 2166136261U;
+    for (size_t i = 0; i < rt.text.length(); ++i) hash = (hash ^ (uint8_t)rt.text[i]) * 16777619U;
+    if (hash != s_requests_hash) {
+      s_requests_hash = hash;
+      lv_label_set_text(s_requests, rt.text.c_str());
+    }
+  }
 }
 
 void diagTimerCb(lv_timer_t *) {
@@ -260,6 +286,22 @@ void showDiagnosticsScreen() {
   s_row_backend = makeDiagRow(list, "Backend");
   s_row_mem     = makeDiagRow(list, "Memory");
   s_row_sys     = makeDiagRow(list, "System");
+
+  lv_obj_t *req_title = lv_label_create(list);
+  lv_label_set_text(req_title, g_lang == LANG_DE ? "Backend-Anfragen (letzte 10 Min.)\nEndpunkt   Anzahl   Letztes Ergebnis" :
+                    g_lang == LANG_FR ? "Requêtes backend (10 dernières min)\nEndpoint   Nombre   Dernier résultat" :
+                                        "Backend requests (last 10 min)\nEndpoint   Count   Last result");
+  lv_obj_set_width(req_title, 456);
+  lv_obj_set_style_text_font(req_title, &lv_font_montserrat_ext_14, 0);
+  lv_obj_set_style_text_color(req_title, lv_color_hex(UI_COL_INK), 0);
+  s_requests = lv_label_create(list);
+  lv_obj_set_width(s_requests, 456);
+  lv_label_set_long_mode(s_requests, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_font(s_requests, &lv_font_montserrat_ext_12, 0);
+  lv_obj_set_style_text_color(s_requests, lv_color_hex(UI_COL_INK_SOFT), 0);
+  lv_label_set_text(s_requests, "");
+  s_requests_at = 0;
+  s_requests_hash = 0;
 
   refreshDiagnostics();
   s_timer = lv_timer_create(diagTimerCb, 1000, nullptr);

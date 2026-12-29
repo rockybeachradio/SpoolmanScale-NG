@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <lvgl.h>
+#include "services/filament_db.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -500,7 +501,7 @@ static void buildTiles(lv_obj_t* box) {
   // instead of the database pick: the same layout either way.
   TagCreateInput in;
   const bool from_tag = cardInput(&in) && tagCreateOffered();
-  const bool from_db  = !s_bambu && !from_tag && dbPickOffered();
+  const bool from_db  = !s_bambu && !from_tag && dbPickOffered() && !fdbInactive();
   const int n = (from_tag || from_db) ? 3 : 2;
   int i = 0;
   tile(box, i++, n, LV_SYMBOL_LIST, STR_REMOTE_LINK_CONFIRM, UA_LINK_ENTRY);

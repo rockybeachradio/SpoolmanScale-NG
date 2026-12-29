@@ -71,7 +71,7 @@ static int ghApiAttempt(const String &url, String &body) {
   WiFiClientSecure client;
   githubTrust(client);
   client.setHandshakeTimeout(5);
-  HTTPClient http;
+  BackendHttp http;
   http.begin(client, url);
   http.addHeader("User-Agent", "SpoolmanScale-ESP32");
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
@@ -356,7 +356,7 @@ bool githubFlashTag(const char *tag, const char *sha256_hex,
 
   WiFiClientSecure client;
   githubTrust(client);
-  HTTPClient http;
+  BackendHttp http;
 
   // releases/latest skips pre-releases. Downloading from there while the check
   // above found a pre-release handed the device the previous public build: it
@@ -383,7 +383,7 @@ bool githubFlashTag(const char *tag, const char *sha256_hex,
   }
 
   int len = http.getSize();
-  WiFiClient* stream = http.getStreamPtr();
+  Stream* stream = http.getStreamPtr();
 
   if (!Update.begin(len > 0 ? len : UPDATE_SIZE_UNKNOWN)) {
     if (err && err_len) snprintf(err, err_len, "%s", "No room for the image");

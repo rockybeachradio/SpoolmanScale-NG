@@ -17,6 +17,7 @@
 #include "hardware/nfc.h"
 #include "hardware/sd_logger.h"
 #include "services/backend.h"
+#include "services/backend_http.h"
 #include "services/device_name.h"
 #include "services/diagnostics.h"
 #include "services/mdns_service.h"
@@ -301,6 +302,34 @@ static String diagnosticsJson() {
   return j;
 }
 
+static String requestResult(int code) {
+  if (code < 0) return String("Error ") + code;
+  if (code == 0) return String("Pending");
+  return String("HTTP ") + code;
+}
+
+static void requestHtmlRow(const BackendRequestStat &r, void *ctx) {
+  String &h = *static_cast<String *>(ctx);
+  h += F("<tr><td style='text-align:left;overflow-wrap:anywhere;padding:6px 4px'>");
+  h += htmlEsc(r.endpoint);
+  h += F("</td><td style='text-align:right;padding:6px 4px'>");
+  h += String(r.count);
+  h += F("</td><td style='text-align:right;padding:6px 4px;white-space:nowrap'>");
+  h += requestResult(r.last);
+  h += F("</td></tr>");
+}
+
+static String requestTableRows() {
+  String h;
+  backendRequestStatsVisit(requestHtmlRow, &h);
+  if (!h.length()) {
+    h += F("<tr><td colspan='3' style='padding:6px 4px'>");
+    h += g_lang == LANG_DE ? "Keine Anfragen" : g_lang == LANG_FR ? "Aucune requête" : "No requests";
+    h += F("</td></tr>");
+  }
+  return h;
+}
+
 static String body() {
   String h;
   h.reserve(7400);
@@ -524,6 +553,17 @@ static String body() {
   }
   h += F("</div>");
 
+  h += F("<div class='card wide'><h2>");
+  h += g_lang == LANG_DE ? "Backend-Anfragen (letzte 10 Min.)" :
+       g_lang == LANG_FR ? "Requêtes backend (10 dernières min)" : "Backend requests (last 10 min)";
+  h += F("</h2><div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:13px'><thead><tr><th style='text-align:left;padding:6px 4px'>Endpoint</th><th style='text-align:right;padding:6px 4px'>");
+  h += g_lang == LANG_DE ? "Anzahl" : g_lang == LANG_FR ? "Nombre" : "Count";
+  h += F("</th><th style='text-align:right;padding:6px 4px'>");
+  h += g_lang == LANG_DE ? "Letztes Ergebnis" : g_lang == LANG_FR ? "Dernier résultat" : "Last result";
+  h += F("</th></tr></thead><tbody id='br-rows'>");
+  h += requestTableRows();
+  h += F("</tbody></table></div></div>\n");
+
   h += F("</div>");
 
   // Two seconds, and only while the tab is in front. A status page left
@@ -548,7 +588,8 @@ static String body() {
          "+'<span class=\"dgb '+it.state+'\">'+it.badge+'</span></div>'"
          "+'<div class=\"dgs\">'+it.sub+'</div></div>').join('');"
          "}).catch(()=>{});}"
-         "dgTick();setInterval(wtTick,2000);setInterval(dgTick,2000);"
+         "function brTick(){if(document.hidden)return;fetch('/api/backend-requests',{cache:'no-store'}).then(r=>r.ok?r.text():null).then(t=>{const b=document.getElementById('br-rows');if(b&&t!==null)b.innerHTML=t;}).catch(()=>{});}"
+         "dgTick();setInterval(wtTick,2000);setInterval(dgTick,2000);setInterval(brTick,6000);"
          "document.addEventListener('visibilitychange',wtTick);"
          "const i2cB=document.getElementById('i2cbtn');"
          "if(i2cB)i2cB.addEventListener('click',()=>{"
@@ -594,6 +635,11 @@ static void routes(WebServer &srv) {
   srv.on("/status.json", HTTP_GET, [&srv]() {
     if (!webRequire(srv, GATE_OPEN, T(STR_W_NAV_STATUS))) return;
     srv.send(200, "application/json", statusJson());
+  });
+
+  srv.on("/api/backend-requests", HTTP_GET, [&srv]() {
+    if (!webRequire(srv, GATE_OPEN, T(STR_W_NAV_STATUS))) return;
+    srv.send(200, "text/html; charset=utf-8", requestTableRows());
   });
 
   srv.on("/api/diagnostics", HTTP_GET, [&srv]() {

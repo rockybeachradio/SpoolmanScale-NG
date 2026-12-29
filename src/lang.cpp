@@ -643,9 +643,9 @@ const char* const STRINGS[][3] = {
   { "Ja, alles löschen",     "Yes, erase everything", "Oui, tout effacer" },  // STR_FACTORY_RESET_CONFIRM
   { "Neu / Kopie",           "New / Copy",            "Nouveau / Copie" },  // STR_BTN_COPY_SPOOL
   { "Spule kopieren",        "Copy spool",            "Copier la bobine" },  // STR_COPY_TITLE
-  { "Per Spulen-ID verknüpfen", "Link by Spool ID",   "Lier par ID de bobine" },  // STR_COPY_ID_BTN
-  { "Aktive Spulen",         "Active spools",         "Bobines actives" },  // STR_COPY_ACTIVE_BTN
-  { "Archivierte Spulen",    "Archived spools",       "Bobines archivées" },  // STR_COPY_ARCHIVED_BTN
+  { "Per Spulen-ID kopieren", "Copy by Spool ID",   "Copier par ID de bobine" },  // STR_COPY_ID_BTN
+  { "Aktive Spule kopieren", "Copy active spool", "Copier une bobine active" },  // STR_COPY_ACTIVE_BTN
+  { "Archivierte Spule kopieren", "Copy archived spool", "Copier une bobine archivée" },  // STR_COPY_ARCHIVED_BTN
   { "Neue Spule anlegen?",   "Create new spool?",     "Créer une bobine ?" },  // STR_COPY_CONFIRM_TITLE
   { "Spule erstellt!",       "Spool created!",        "Bobine créée !" },  // STR_COPY_OK
   { "Fehler beim Erstellen", "Error creating spool",  "Échec de la création" },  // STR_COPY_FAIL
@@ -5157,6 +5157,9 @@ const char* const STRINGS[][3] = {
   { "Tag wird freigegeben...",
     "Releasing tag...",
     "Libération du tag..." },  // STR_BUSY_RELEASING
+  { "Per Spulen-ID verknüpfen",
+    "Link by Spool ID",
+    "Lier par ID de bobine" },  // STR_LINK_ID_BTN
 };
 
 StringID tagWriteResultString(uint8_t code) {

@@ -416,7 +416,7 @@ BambuCatalogOutcome bambuCatalogDownload(bool conditional, char* err, size_t err
   }
   WiFiClientSecure client;
   githubTrust(client);
-  HTTPClient http;
+  BackendHttp http;
   http.setTimeout(BAMBU_CATALOG_TIMEOUT_MS);
   if (!http.begin(client, BAMBU_CATALOG_URL)) {
     snprintf(err, err_len, "connection failed");

@@ -33,6 +33,11 @@ bool serverReachIsNetworkFailure(int code);
 // `user_action`: false only for the lookup a tag placement starts on its own.
 int serverReachNote(int code, bool user_action);
 
+// Periodic status check: FilaMan heartbeat when a device token exists,
+// otherwise the health check. Returns true only after at least three
+// consecutive failures spanning two minutes.
+bool serverReachHeartbeat(int code, bool ok);
+
 // The same for an AMS call. With an AMS source beside Spoolman the code is
 // that source's own: a source that is down, offline (502/503) or read-only
 // (403) says nothing about Spoolman, so it is only logged and passed through.

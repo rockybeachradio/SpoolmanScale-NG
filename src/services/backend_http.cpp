@@ -5,10 +5,12 @@
 #include <strings.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <freertos/task.h>
 
 #include "app/app_state.h"
 #include "hardware/sd_logger.h"
 #include "services/backend.h"
+#include "app/backend_switch.h"
 #include "services/github_release.h"
 #include "services/host_lookup.h"
 #include "services/prefs_store.h"
@@ -38,7 +40,7 @@
 // - and every request waiting for it - no longer than a request of its own
 // would. The TLS client's own default is 30 s. The handshake is bounded
 // by BackendTls itself, as for every request.
-#define WARM_CONNECT_MS      HTTPCLIENT_DEFAULT_TCP_TIMEOUT
+#define WARM_CONNECT_MS      8000
 // What is left of an answer nobody read is read and dropped before the kept
 // connection serves the next request: up to this much, waiting this long for
 // it. A write's answer is the spool written or an error; a Spoolman spool
@@ -59,6 +61,7 @@ static String            s_pool_host;
 static uint16_t          s_pool_port     = 0;
 static SemaphoreHandle_t s_mux           = nullptr;
 static volatile bool     s_warming       = false;
+static BackendHttp*      s_owner         = nullptr;
 static volatile unsigned long s_last_used = 0;
 
 bool backendUrlIsHttps(const char* url) {
@@ -280,23 +283,60 @@ int ChunkedStream::available() {
   return raw > 0 ? 1 : 0;   // a size line is waiting; read() will tell
 }
 
+
+
+struct CachedBody {
+  uint8_t* data;
+  size_t len;
+  size_t cap;
+  int refs;
+  bool failed;
+};
+static void bodyAppend(CachedBody* b, const void* data, size_t n);
+static bool completeJson(const uint8_t* p, size_t n);
+static SemaphoreHandle_t serialMutex();
+static void cacheClear(bool keepLongMisses);
+
 Stream& BackendHttp::getStream() {
+  if (cache_replayed_) return capture_stream_;
+  if (capture_active_ && capture_stream_.body && streamed_) return capture_stream_;
   streamed_ = true;
+  Stream* underlying = nullptr;
   if (_transferEncoding == HTTPC_TE_CHUNKED) {
     chunked_.reset(&Http::getStream());
     chunked_.setTimeout(_tcpTimeout);
-    return chunked_;
-  }
-  if (pooled_) {
+    underlying = &chunked_;
+  } else if (pooled_) {
     counted_.reset(&Http::getStream());
     counted_.setTimeout(_tcpTimeout);
-    return counted_;
+    underlying = &counted_;
+  } else {
+    underlying = &Http::getStream();
   }
-  return Http::getStream();
+  if (capture_active_ && capture_stream_.body) {
+    capture_stream_.in = underlying;
+    capture_stream_.setTimeout(_tcpTimeout);
+    return capture_stream_;
+  }
+  return *underlying;
 }
 
 String BackendHttp::getString() {
+  if (cache_replayed_) {
+    CachedBody* b = capture_stream_.body;
+    if (!b || capture_stream_.pos >= b->len) return String();
+    String out;
+    size_t n = b->len - capture_stream_.pos;
+    out.concat((const char*)b->data + capture_stream_.pos, n);
+    capture_stream_.pos = b->len;
+    return out;
+  }
   String s = Http::getString();
+  if (capture_active_ && capture_stream_.body) {
+    bodyAppend(capture_stream_.body, s.c_str(), s.length());
+    capture_stream_.full = (_size >= 0) ? (s.length() == (size_t)_size)
+                                       : completeJson((const uint8_t*)s.c_str(), s.length());
+  }
   // HTTPClient read the body itself - all of it when the text is as long as
   // the answer said. After the last chunk it leaves the trailer behind.
   if (pooled_ && _size >= 0 && s.length() == (size_t)_size) {
@@ -308,6 +348,51 @@ String BackendHttp::getString() {
     }
   }
   return s;
+}
+
+int BackendHttp::getSize() {
+  if (cache_replayed_) return _size;
+  return Http::getSize();
+}
+String BackendHttp::header(const char* name) { return Http::header(name); }
+bool BackendHttp::connected() {
+  if (cache_replayed_) return capture_stream_.available() > 0;
+  return Http::connected();
+}
+int BackendHttp::writeToStream(Stream* out) {
+  if (!out) return HTTPC_ERROR_NO_STREAM;
+  if (!cache_replayed_ && !(capture_active_ && capture_stream_.body))
+    return Http::writeToStream(out);
+  Stream& in = getStream();
+  uint8_t buf[512];
+  int total = 0;
+  const int expected = _size;
+  uint32_t last = millis();
+  while (expected < 0 || total < expected) {
+    int avail = in.available();
+    if (avail > 0) {
+      size_t want = (size_t)avail < sizeof(buf) ? (size_t)avail : sizeof(buf);
+      if (expected >= 0 && (int)want > expected-total) want = (size_t)(expected-total);
+      size_t n = in.readBytes(buf, want);
+      if (n) {
+        if (out->write(buf, n) != n) return HTTPC_ERROR_STREAM_WRITE;
+        total += (int)n;
+        last = millis();
+        continue;
+      }
+    }
+    if (capture_stream_.replay) break;
+    if (_transferEncoding == HTTPC_TE_CHUNKED && chunked_.done()) break;
+    if (!Http::connected() && in.available() <= 0) {
+      if (expected > total) return HTTPC_ERROR_CONNECTION_LOST;
+      break;
+    }
+    if ((uint32_t)(millis()-last) >= (_tcpTimeout ? _tcpTimeout : 10000))
+      return HTTPC_ERROR_READ_TIMEOUT;
+    delay(1);
+  }
+  if (capture_active_) capture_stream_.full = true;
+  return total;
 }
 
 void BackendHttp::newAnswer() {
@@ -382,10 +467,49 @@ void BackendHttp::collectHeaders(const char* keys[], size_t count) {
   collecting_ = true;
 }
 
+void BackendHttp::detachTls() {
+  if (pooled_) {
+    settle();
+    if (s_pool && _client == s_pool && s_pool->available() > 0) s_pool->stop();
+  } else if (exclusive_) {
+    if (tls) tls->stop();
+  }
+  if (pooled_ || exclusive_) _client = nullptr;
+  pooled_ = false;
+  exclusive_ = false;
+}
+
+void BackendHttp::releaseTls() {
+  if (!pooled_ && !exclusive_) return;
+  detachTls();
+  s_owner = nullptr;
+  s_last_used = millis();
+  xSemaphoreGive(s_mux);
+}
+
 void BackendHttp::end() {
+  finishCapture();
+  if (cache_replayed_) {
+    discardReplay();
+    cache_replayed_ = false;
+    if (!serial_held_) return;
+    // No request was sent, but an earlier request on this object may still
+    // hold the connection.
+  } else {
+    discardReplay();
+  }
   noteRefusal();
   settle();
   Http::end();
+  // The caller has finished with this answer: let the next request use the
+  // connection now, even if this object lives a little longer.
+  if (begin_external_ && external_client_) {
+    external_client_->stop();
+    _client = nullptr;
+  }
+  if (pooled_ || exclusive_) releaseTls();
+  deferred_ = false;
+  giveSerial();
 }
 
 // ---- global request guard -------------------------------------
@@ -400,7 +524,27 @@ static uint32_t s_rate_dropped = 0;
 static uint32_t s_loop_net_ms = 0;
 static bool s_loop_budget_logged = false;
 static bool s_loop_budget_active = false;
-#define BACKEND_LOOP_PASS_BUDGET_MS 12000UL
+#define BACKEND_LOOP_PASS_BUDGET_MS 30000UL
+static BackendEndpoint s_endpoints[24];
+static uint32_t s_endpoint_write_seq_seen = 0;
+static bool s_dedup_logged = false;
+static uint32_t s_dedup_log_ms = 0;
+
+static uint32_t fullUrlHash(const char* url) {
+  uint32_t h = 2166136261U;
+  for (; url && *url; ++url) h = (h ^ (uint8_t)*url) * 16777619U;
+  return h ? h : 1;
+}
+
+bool backendHttpsBusy() {
+  {
+    TaskHandle_t holder = xSemaphoreGetMutexHolder(serialMutex());
+    if (holder != nullptr && holder != xTaskGetCurrentTaskHandle()) return true;
+  }
+  if (!s_mux) return false;
+  TaskHandle_t holder = xSemaphoreGetMutexHolder(s_mux);
+  return holder != nullptr && holder != xTaskGetCurrentTaskHandle();
+}
 
 static uint32_t guardHash(const char* url) {
   // Scheme, host and port identify the server.
@@ -443,6 +587,9 @@ static BackendCircuit* circuitFor(uint32_t key) {
   return oldest;
 }
 
+static volatile uint32_t s_write_seq = 0;
+
+
 static bool heapCheck(bool tls, bool background) {
   const uint32_t free_bytes = (uint32_t)ESP.getFreeHeap();
   const uint32_t largest = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
@@ -474,6 +621,7 @@ void backendGuardLoopStart() {
 static void guardResetCircuits() {
   portENTER_CRITICAL(&s_guard_mux);
   for (auto& c : s_circuits) c = BackendCircuit{};
+  for (auto& e : s_endpoints) e = BackendEndpoint{};
   portEXIT_CRITICAL(&s_guard_mux);
 }
 
@@ -493,7 +641,7 @@ bool backendBackgroundReady(const char* url) {
 }
 
 // Returns 0 when the request may go; otherwise the error to give the caller.
-static int guardEvaluate(uint32_t key, bool tls, bool write, bool consume) {
+static int guardEvaluate(uint32_t key, bool tls, bool write, bool consume, bool priority = false) {
   const uint32_t now = millis();
   if (!heapCheck(tls, false)) return HTTPC_ERROR_TOO_LESS_RAM;
   int result = 0;
@@ -502,7 +650,7 @@ static int guardEvaluate(uint32_t key, bool tls, bool write, bool consume) {
   bool log_budget = false;
   portENTER_CRITICAL(&s_guard_mux);
   BackendCircuit* c = circuitFor(key);
-  if (c->blocked(now)) {
+  if (c->blocked(now) && !priority) {
     result = HTTPC_ERROR_CONNECTION_REFUSED;
   } else if (!write && s_loop_budget_active && onLoopTask() && s_loop_net_ms >= BACKEND_LOOP_PASS_BUDGET_MS) {
     result = HTTPC_ERROR_READ_TIMEOUT;
@@ -555,10 +703,47 @@ static void guardRecord(uint32_t key, int code) {
 int BackendHttp::guardBefore(const char* type) {
   const bool write = !(type && strcmp(type, "GET") == 0);
   guard_write_ = write;
+  const bool reserved = write && !live_weight_;
   int refused = guard_refused_;
-  if (!refused) refused = guardEvaluate(guard_key_, guard_tls_, write, true);
+  if (!refused && !write && endpoint_key_) {
+    portENTER_CRITICAL(&s_guard_mux);
+    const uint32_t now = millis();
+    for (auto& e : s_endpoints) {
+      if (e.key == endpoint_key_ && e.blocked(now)) { refused = e.code; break; }
+    }
+    bool log = false;
+    if (refused && (!s_dedup_logged || (uint32_t)(now - s_dedup_log_ms) >= 60000UL)) {
+      s_dedup_logged = true; s_dedup_log_ms = now; log = true;
+    }
+    portEXIT_CRITICAL(&s_guard_mux);
+    if (log) logSDf("Backend: repeated GET suppressed during endpoint backoff (HTTP %d)", refused);
+  }
+  if (!refused) {
+    // A worker paging through a list can wait briefly for the next token.
+    if (!onLoopTask()) {
+      const uint32_t t0 = millis();
+      while ((uint32_t)(millis() - t0) < 4000UL) {
+        portENTER_CRITICAL(&s_guard_mux);
+        const bool ready = s_bucket.available(millis(), reserved) ||
+                           circuitFor(guard_key_)->blocked(millis());
+        portEXIT_CRITICAL(&s_guard_mux);
+        if (ready) break;
+        vTaskDelay(pdMS_TO_TICKS(100));
+      }
+    }
+    refused = guardEvaluate(guard_key_, guard_tls_, reserved, true, priority_);
+  }
   if (refused) { _returnCode = refused; return refused; }
-  if (onLoopTask()) {
+  if (guard_tls_) {
+    // TLS through a reverse proxy needs time for both TCP connect and the
+    // handshake. Callers' shorter defaults must not cut this down.
+    setConnectTimeout(BACKEND_TLS_CONNECT_MS);
+    if (_tcpTimeout < BACKEND_TLS_READ_MS) setTimeout(BACKEND_TLS_READ_MS);
+    const uint32_t maxRead = onLoopTask() ? BACKEND_TLS_READ_MS : BACKEND_WORKER_READ_MS;
+    if (_tcpTimeout > maxRead) setTimeout(maxRead);
+    if (pooled_ && s_pool) s_pool->setTimeout(_tcpTimeout);
+    else if (tls) tls->setTimeout(_tcpTimeout);
+  } else if (onLoopTask()) {
     if (_connectTimeout <= 0 || _connectTimeout > (int32_t)BACKEND_LOOP_CONNECT_MS)
       setConnectTimeout(BACKEND_LOOP_CONNECT_MS);
     if (_tcpTimeout == 0 || _tcpTimeout > BACKEND_LOOP_READ_MS) setTimeout(BACKEND_LOOP_READ_MS);
@@ -570,7 +755,7 @@ int BackendHttp::guardBefore(const char* type) {
   return 0;
 }
 
-static volatile uint32_t s_write_seq = 0;
+
 uint32_t backendWriteSequence() { return s_write_seq; }
 
 int BackendHttp::guardAfter(int code) {
@@ -579,6 +764,30 @@ int BackendHttp::guardAfter(int code) {
       _uri.indexOf("/weight/live") < 0) {
     portENTER_CRITICAL(&s_guard_mux);
     s_write_seq = s_write_seq + 1;
+    // Inventory changed: a previously missing tag or spool may exist now.
+    for (auto& e : s_endpoints) {
+      if (!(e.code == 404 || e.code == 405) || e.wait != 600000U) e = BackendEndpoint{};
+    }
+    portEXIT_CRITICAL(&s_guard_mux);
+  }
+  if (!guard_write_ && endpoint_key_ && code != 0) {
+    portENTER_CRITICAL(&s_guard_mux);
+    BackendEndpoint* slot = nullptr;
+    for (auto& e : s_endpoints) if (e.key == endpoint_key_) { slot = &e; break; }
+    const bool failed = code < 0 || code == 404 || code == 405 || code == 429 || code >= 500;
+    if (!slot && failed) {
+      const uint32_t now = millis();
+      slot = &s_endpoints[0];
+      for (auto& e : s_endpoints) {
+        if (!e.key) { slot = &e; break; }
+        // Keep active entries longer than expired ones.
+        const bool a = e.blocked(now), b = slot->blocked(now);
+        if ((b && !a) || (a == b && (uint32_t)(now-e.at) > (uint32_t)(now-slot->at))) slot = &e;
+      }
+      *slot = BackendEndpoint{};
+      slot->key = endpoint_key_;
+    }
+    if (slot) slot->note(millis(), code, endpoint_db_);
     portEXIT_CRITICAL(&s_guard_mux);
   }
   guardRecord(guard_key_, code);
@@ -586,49 +795,10 @@ int BackendHttp::guardAfter(int code) {
   return code;
 }
 
-int BackendHttp::sendRequest(const char* type, uint8_t* payload, size_t size) {
-  const int refused = guardBefore(type);
-  if (refused) return refused;
-  const uint32_t t0 = millis();
-  const int code = Http::sendRequest(type, payload, size);
-  if (onLoopTask()) s_loop_net_ms += (uint32_t)(millis() - t0);
-  return guardAfter(code);
-}
-int BackendHttp::sendRequest(const char* type, Stream* stream, size_t size) {
-  const int refused = guardBefore(type);
-  if (refused) return refused;
-  const uint32_t t0 = millis();
-  const int code = Http::sendRequest(type, stream, size);
-  if (onLoopTask()) s_loop_net_ms += (uint32_t)(millis() - t0);
-  return guardAfter(code);
-}
 int BackendHttp::GET() { return sendRequest("GET"); }
 int BackendHttp::POST(uint8_t* p, size_t n) { return sendRequest("POST", p, n); }
 int BackendHttp::PATCH(uint8_t* p, size_t n) { return sendRequest("PATCH", p, n); }
 int BackendHttp::PUT(uint8_t* p, size_t n) { return sendRequest("PUT", p, n); }
-
-bool BackendHttp::begin(const String& url) {
-  guard_key_ = guardHash(url.c_str());
-  guard_tls_ = backendUrlIsHttps(url.c_str());
-  // Also saves the DNS lookup. The token itself is taken when the request is
-  // sent, when its method is known; check here as a write so a reserved write
-  // is not refused before its method is known.
-  guard_refused_ = guardEvaluate(guard_key_, guard_tls_, true, false);
-  if (guard_refused_) {
-    noteRefusal();
-    settle();
-    newAnswer();
-    _returnCode = guard_refused_;
-    return false;
-  }
-  const bool ok = beginInner(url);
-  if (!ok) {
-    guardRecord(guard_key_, HTTPC_ERROR_CONNECTION_REFUSED);
-    // Do not let the caller send the request anyway after a failed begin().
-    guard_refused_ = HTTPC_ERROR_CONNECTION_REFUSED;
-  }
-  return ok;
-}
 
 bool BackendHttp::beginInner(const String& url) {
   // Begun again on the same object: the answer before is done with.
@@ -647,40 +817,65 @@ bool BackendHttp::beginInner(const String& url) {
   String host;
   uint16_t port = 0;
   // Begun again on the same object - a list read page by page - while it
-  // still holds the kept connection: taking the mutex a second time would
-  // fail and open a second connection beside the first.
+  // still holds the kept connection.
   if (pooled_ && splitHost(url.c_str(), host, port) && poolFor(host, port)) {
     _host = host;
     return Http::begin(*s_pool, url);
   }
-  if (!no_pool_ && s_keep_min && splitHost(url.c_str(), host, port) && ensureMux()) {
-    const TickType_t wait = s_warming ? pdMS_TO_TICKS(WARM_WAIT_MS) : 0;
-    if (xSemaphoreTake(s_mux, wait) == pdTRUE) {
-      if (poolFor(host, port)) {
-        // An open connection needs no lookup; a new one does.
-        if (!s_pool->connected() && !hostResolves(host)) {
-          xSemaphoreGive(s_mux);
-          return false;
-        }
-        pooled_ = true;
-        setReuse(true);
-        // HTTPClient drops an open connection when the host it last used
-        // differs from the new one - and a fresh object has used none, so
-        // every request closed the kept connection (beta.15, reuse 600 ms
-        // instead of 16). It is the same server: say so before begin().
-        _host = host;
-        return Http::begin(*s_pool, url);
+
+  if (!exclusive_) {
+    if (!ensureMux()) { queue_failed_ = true; return false; }
+    bool acquired = false;
+    if (xSemaphoreGetMutexHolder(s_mux) == xTaskGetCurrentTaskHandle()) {
+      // The same task kept an earlier request object alive. Hand its
+      // connection over instead of waiting for itself or opening a second one.
+      if (s_owner && s_owner != this) {
+        s_owner->detachTls();
+        acquired = true;
       }
-      xSemaphoreGive(s_mux);
+    } else {
+      const uint32_t t0 = millis();
+      const uint32_t wait = onLoopTask() ? 20000UL : 30000UL;
+      acquired = xSemaphoreTake(s_mux, pdMS_TO_TICKS(wait)) == pdTRUE;
+      if (onLoopTask()) s_loop_net_ms += (uint32_t)(millis() - t0);
     }
+    if (!acquired) {
+      queue_failed_ = true;
+      logSD("Backend https: connection still busy, request postponed");
+      return false;
+    }
+    s_owner = this;
+    exclusive_ = true;
   }
 
-  if (first && !urlResolves(url)) return false;
-  // One per object, kept for its lifetime: a caller that pages through a list
-  // begins again on the same object, and HTTPClient may still point at it.
+  if (!no_pool_ && s_keep_min && splitHost(url.c_str(), host, port)) {
+    if (poolFor(host, port)) {
+      // An open connection needs no lookup; a new one does.
+      if (!s_pool->connected() && !hostResolves(host)) {
+        releaseTls();
+        return false;
+      }
+      exclusive_ = false;
+      pooled_ = true;
+      setReuse(true);
+      // HTTPClient drops an open connection when the host it last used
+      // differs from the new one - and a fresh object has used none, so
+      // every request closed the kept connection (beta.15, reuse 600 ms
+      // instead of 16). It is the same server: say so before begin().
+      _host = host;
+      return Http::begin(*s_pool, url);
+    }
+    releaseTls();
+    return false;
+  }
+
+  // Diagnostic connection: close the idle kept one so only one TLS session
+  // occupies internal heap.
+  if (s_pool && s_pool->connected()) s_pool->stop();
+  if (first && !urlResolves(url)) { releaseTls(); return false; }
   if (!tls) {
     tls.reset(new BackendTls());
-    if (!tls) return false;
+    if (!tls) { releaseTls(); return false; }
     if (s_insecure) tls->setInsecure();
     else            githubTrust(*tls);
   }
@@ -688,21 +883,21 @@ bool BackendHttp::beginInner(const String& url) {
 }
 
 BackendHttp::~BackendHttp() {
+  finishCapture();
+  discardReplay();
   noteRefusal();   // end() clears the code, so an answer is only ever noted once
-  if (!pooled_) return;
-  // An answer not read to its end would be read as the start of the next
-  // one: read to its end here, or closed so the next request opens afresh.
-  settle();
-  if (s_pool && s_pool->available() > 0) s_pool->stop();
-  // HTTPClient's destructor stops whatever _client points at. The kept
-  // connection is not this object's to stop.
-  _client = nullptr;
-  s_last_used = millis();
-  xSemaphoreGive(s_mux);
+  if (begin_external_ && external_client_) {
+    Http::end();
+    external_client_->stop();
+    _client = nullptr;
+  }
+  releaseTls();
+  giveSerial();
 }
 
 void backendConnClose() {
   guardResetCircuits();
+  cacheClear(false);
   if (!s_mux) return;
   if (xSemaphoreTake(s_mux, pdMS_TO_TICKS(WARM_WAIT_MS)) != pdTRUE) return;
   if (s_pool) s_pool->stop();
@@ -780,25 +975,14 @@ void backendConnTick() {
   if (coming) warmStart();
 }
 
-// GitHub and the Bambu catalogue use their own client. Bound their metadata
-// requests too: at most 12 per minute, separately from the backend.
 bool backendExternalRequestReady() {
   if (!heapCheck(true, false)) return false;
-  static uint32_t window = 0;
-  static uint8_t count = 0;
-  static bool logged = false;
-  bool ok, log = false;
-  const uint32_t now = millis();
   portENTER_CRITICAL(&s_guard_mux);
-  if (count == 0 || (uint32_t)(now - window) >= 60000UL) {
-    window = now;
-    count = 0;
-    logged = false;
-  }
-  ok = count < 12;
-  if (ok) count++;
-  else if (!logged) { logged = true; log = true; }
+  const bool ok = s_bucket.available(millis(), false);
   portEXIT_CRITICAL(&s_guard_mux);
-  if (log) logSD("Backend: update/catalogue request limit reached (12/min), request not sent");
   return ok;
 }
+
+#include "services/backend_central.inc"
+#include "services/backend_central_io.inc"
+#include "services/backend_central_dispatch.inc"

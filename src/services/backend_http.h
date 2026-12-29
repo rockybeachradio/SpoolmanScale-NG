@@ -1,4 +1,5 @@
 #pragma once
+#include "services/backend_guard_rules.h"
 
 #include <Arduino.h>
 #include <HTTPClient.h>
@@ -45,7 +46,7 @@
 // The handshake is bounded: the client's own default is 120 s, so a server
 // that took the connection and then said nothing held a request - and the
 // screen waiting on it - for two minutes. One takes about 0.6 s here.
-#define BACKEND_TLS_HANDSHAKE_S  5
+#define BACKEND_TLS_HANDSHAKE_S  8
 
 class BackendTls : public WiFiClientSecure {
   using Base = WiFiClientSecure;
@@ -154,11 +155,40 @@ class CountedStream : public Stream {
 // clients take a name that does not resolve for 0.0.0.0 and spend the whole
 // connect timeout on it, where core 2 gave up at once. begin() then returns
 // false and the request fails straight away.
+struct BackendRequestStat {
+  char endpoint[112];
+  uint16_t count;
+  int last;
+  uint32_t suppressed;
+};
+static constexpr int BACKEND_STAT_ROWS = 40;
+void backendRequestStatsVisit(void (*visit)(const BackendRequestStat&, void*), void* ctx);
+
+struct CachedBody;
+class BackendCaptureStream : public Stream {
+ public:
+  Stream* in = nullptr;
+  CachedBody* body = nullptr;
+  size_t pos = 0;
+  bool replay = false;
+  bool full = false;
+  int available() override;
+  int read() override;
+  int peek() override;
+  size_t readBytes(char* buffer, size_t length) override;
+  using Stream::readBytes;
+  size_t write(uint8_t) override { return 0; }
+  void flush() override { if (!replay && in) in->flush(); }
+};
+
 class BackendHttp : private BackendTlsHolder, public HTTPClient {
   using Http = HTTPClient;   // see BackendTls: keeps begin() and getStream() off the HTTP list
  public:
   ~BackendHttp();
   bool begin(const String& url);
+  // GitHub and the Bambu catalogue supply their own trusted TLS client.
+  // They still pass through the same central request function.
+  bool begin(NetworkClient& client, const String& url);
   // Every request passes the global guard: rate limit, heap floor and the
   // pause after repeated failures. A refused request fails at once.
   int GET();
@@ -186,14 +216,50 @@ class BackendHttp : private BackendTlsHolder, public HTTPClient {
   // Never borrow the kept connection: for a diagnostic that measures what a
   // connection of its own costs, and must not move the kept one elsewhere.
   void noPool() { no_pool_ = true; }
+  int getSize();
+  String header(const char* name);
+  String header(size_t i) { return Http::header(i); }
+  bool connected();
+  int writeToStream(Stream* stream);
  private:
   bool beginInner(const String& url);
+  bool beginCentral(const String& url);
+  bool openCentral();
+  int centralDispatch(const char* type, uint8_t* payload, Stream* stream, size_t size, bool fromStream);
+  void finishCapture();
+  void discardReplay();
+  bool takeSerial();
+  void giveSerial();
+  uint64_t cacheKey();
+  void storeResult(int code, CachedBody* body);
+  String url_;
+  NetworkClient* external_client_ = nullptr;
+  bool serial_held_ = false;
+  bool begin_external_ = false;
+  bool cache_replayed_ = false;
+
+  bool deferred_ = false;
+  bool capture_active_ = false;
+  int capture_code_ = 0;
+  uint32_t capture_gen_ = 0;
+  uint32_t capture_seq_ = 0;
+  uint64_t capture_key_ = 0;
+  BackendCaptureStream capture_stream_;
+
   int guardBefore(const char* type);
   int guardAfter(int code);
   uint32_t guard_key_ = 0;
   int guard_refused_ = 0;
   bool guard_tls_ = false;
   bool guard_write_ = false;
+  void releaseTls();
+  void detachTls();
+  bool exclusive_ = false;
+  uint32_t endpoint_key_ = 0;
+  bool endpoint_db_ = false;
+  bool priority_ = false;
+  bool live_weight_ = false;
+  bool queue_failed_ = false;
   void newAnswer();
   void noteRefusal();
   void settle();
@@ -256,5 +322,7 @@ bool backendBackgroundReady(const char* url = nullptr);
 // Explicit firmware update checks and other HTTPS downloads outside BackendHttp.
 bool backendExternalHeapReady(bool tls = true);
 void backendGuardLoopStart();
+// True while another task or the warm-up holds the backend HTTPS connection.
+bool backendHttpsBusy();
 uint32_t backendWriteSequence();
 bool backendExternalRequestReady();

@@ -2334,6 +2334,7 @@ enum StringID {
   STR_BUSY_CREATING,              // Busy overlay while creating a spool
   STR_BUSY_ARCHIVING,             // Busy overlay while archiving a spool
   STR_BUSY_RELEASING,             // Busy overlay while releasing an NFC tag
+  STR_LINK_ID_BTN,                // Link the present tag to an existing spool by ID
   STR_COUNT
 };
 

@@ -1923,11 +1923,18 @@ void appLoop() {
       last_sm_check_ms = millis();
     } else if (millis() - last_sm_check_ms >= health_wait && !isSpoolFlowIdInputOpen()) {
       last_sm_check_ms = millis();
-      int code = backendGetHealthCode(backendBaseUrl(), 3000);
+      int code = backendGetHealthCode(backendBaseUrl(), 10000);
       bool was_reachable = sm_reachable;
-      sm_reachable = (code == 200);
-      if (sm_reachable) health_failures = 0;
-      else if (health_failures < 255) health_failures++;
+      const bool health_ok = (code == 200);
+      const bool heartbeat_primary = backendIsFilaMan() && filamanDeviceToken()[0];
+      if (health_ok) {
+        sm_reachable = true;
+        if (!heartbeat_primary) serverReachHeartbeat(code, true);
+        health_failures = 0;
+      } else {
+        if (!heartbeat_primary) serverReachHeartbeat(code, false);
+        if (health_failures < 255) health_failures++;
+      }
       if (sm_reachable != was_reachable) updateHeaderStatus();
       if (sm_reachable && !was_reachable) serverReachRestored();
       if (!sm_reachable && was_reachable) serverReachLost();
@@ -1959,18 +1966,35 @@ void appLoop() {
     static uint8_t hb_failures = 0;
     static uint32_t hb_gen = 0;
     if (hb_gen != backendGeneration()) { hb_gen = backendGeneration(); hb_failures = 0; }
-    // The first failed heartbeat is retried after the usual minute, then
-    // after two and at most three minutes: FilaMan marks a device offline
-    // after 180 s.
-    const uint32_t hb_wait = hb_failures <= 1 ? 60000U
-                             : backendBackoffMs(60000U, hb_failures, 180000U);
-    if (last_hb_ms == 0 || millis() - last_hb_ms >= hb_wait) {
+    // Keep the minute interval for the first failures so an outage is
+    // confirmed after two minutes; afterwards back off to at most three.
+    const uint32_t hb_wait = hb_failures < 3 ? 60000U
+                             : backendBackoffMs(60000U, (uint8_t)(hb_failures - 1), 180000U);
+    static unsigned long hb_deferred_since = 0;
+    const bool hb_due = last_hb_ms == 0 || millis() - last_hb_ms >= hb_wait;
+    bool hb_deferred = false;
+    if (hb_due && backendUrlIsHttps(backendBaseUrl()) && backendHttpsBusy()) {
+      // Queue behind the request already using HTTPS without blocking the UI
+      // or counting the wait as a failed heartbeat.
+      if (!hb_deferred_since) hb_deferred_since = millis() ? millis() : 1;
+      hb_deferred = (uint32_t)(millis() - hb_deferred_since) < 30000UL;
+    }
+    if (hb_due && !hb_deferred) {
+      hb_deferred_since = 0;
       last_hb_ms = millis();
       int code = filamanHeartbeat(backendBaseUrl(), filamanDeviceToken(),
-                                  wifiManagerLocalIP().toString().c_str(), 4000);
+                                  wifiManagerLocalIP().toString().c_str(), 10000);
       bool ok = (code == 200);
       if (ok) hb_failures = 0;
       else if (hb_failures < 255) hb_failures++;
+      const bool hb_was_reachable = sm_reachable;
+      serverReachHeartbeat(code, ok);
+      if (ok) sm_reachable = true;
+      if (sm_reachable != hb_was_reachable) {
+        updateHeaderStatus();
+        if (sm_reachable) serverReachRestored();
+        else serverReachLost();
+      }
       // Only log on change, a line every minute would drown the log.
       if (ok != last_hb_ok) {
         logSDf("FilaMan: heartbeat %s (HTTP %d)", ok ? "OK" : "FAILED", code);

@@ -95,10 +95,22 @@ static void tareFollowUp();
 static void storeTareJob(ConfirmJob job);
 static void tareDropFollowUp();
 static void askFreeTag();
+static void freeTagConfirmed();
 // The question follows the archive a pass later: the popup that asked for
 // the archive is deleted at the end of its pass, and the pool holds one
 // question at a time.
 static bool s_ask_free_tag_pending = false;
+static int s_archive_spool_id = 0;
+static char s_archive_tag[sizeof(g_tag.tray_uuid)] = "";
+static bool s_archive_release = false;
+static bool s_archive_asked = false;
+
+static const char* archiveReaderTag() {
+  return g_tag.tray_uuid[0] ? g_tag.tray_uuid : g_tag.uid_str;
+}
+static const char* confirmTr(const char* de, const char* en, const char* fr) {
+  return g_lang == LANG_DE ? de : g_lang == LANG_FR ? fr : en;
+}
 
 static void beepForWeightSave(int rc) {
   if (backendWriteOk(rc)) { soundPlay(SND_WEIGHT_MANUAL); mainScreenWeightSaved(); }
@@ -143,14 +155,25 @@ void handleConfirmPopupDeferredActions() {
       storeTareJob(job);
       break;
     case CJ_ARCHIVE: {
+      if (sm_id != s_archive_spool_id || strcmp(archiveReaderTag(), s_archive_tag) != 0) {
+        logSD("Archive: spool or tag changed - cancelled");
+        s_archive_release = false;
+        s_archive_asked = false;
+        break;
+      }
       uiBusyShow(T(STR_BUSY_ARCHIVING));
       const bool ok = patchArchiveSpool();
       if (ok) {
-        askFreeTag();
-        uiBusyHide();
-      } else {
-        uiBusyHide();
+        // The choice was made before archiving. Only a successful archive
+        // releases the tag.
+        if (s_archive_release && sm_id == s_archive_spool_id &&
+            strcmp(archiveReaderTag(), s_archive_tag) == 0) {
+          freeTagConfirmed();
+        }
       }
+      s_archive_release = false;
+      s_archive_asked = false;
+      uiBusyHide();
       break;
     }
     case CJ_CAP_RAISE:
@@ -475,6 +498,92 @@ void showConfirmPopup(const char* msg, int action) {
   lv_obj_set_style_border_width(box, 2, 0);
   lv_obj_set_style_radius(box, 12, 0);
   lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+
+  if (action == 3) {
+    s_archive_spool_id = sm_id;
+    snprintf(s_archive_tag, sizeof(s_archive_tag), "%s", archiveReaderTag());
+    s_archive_release = false;
+    const bool linked = smBoundUidCount() > 0 || (tag_present && s_archive_tag[0]);
+    const char* uid = s_archive_tag;
+    if (!uid[0]) {
+      for (uint8_t i = 0; i < TAG_FIELD_COUNT; ++i)
+        if (sm_tag_values[i][0]) { uid = sm_tag_values[i]; break; }
+    }
+    const bool erase = tagIsWritableNtag() && tagCachedHasRecord() && !tagOnReaderIsMakersTiger();
+    s_free_tag_spool_id = sm_id;
+    snprintf(s_free_tag_uid, sizeof(s_free_tag_uid), "%s", erase ? tagCachedUid() : "");
+
+    char text[384];
+    char title[160];
+    snprintf(title, sizeof(title), "%s #%d %s%s%s?",
+             confirmTr("Spule archivieren:", "Archive spool", "Archiver la bobine :"),
+             sm_id, sm_vendor_g, sm_vendor_g[0] && sm_filament_name[0] ? " " : "",
+             sm_filament_name);
+    if (linked) {
+      snprintf(text, sizeof(text), "%s\n%s%s%s%s%s", title, T(STR_FREE_TAG_ASK),
+               uid[0] ? "\nUID: " : "", uid,
+               erase ? "\n" : "", erase ? T(STR_FREE_TAG_ERASE_LINE) : "");
+    } else {
+      snprintf(text, sizeof(text), "%s", title);
+    }
+
+    lv_obj_set_size(box, 440, linked ? 308 : 180);
+    lv_obj_align(box, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_pad_all(box, 0, 0);
+
+    lv_obj_t *area = lv_obj_create(box);
+    lv_obj_set_size(area, 412, linked ? 148 : 92);
+    lv_obj_set_pos(area, 12, 10);
+    lv_obj_set_style_bg_opa(area, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(area, 0, 0);
+    lv_obj_set_style_pad_all(area, 0, 0);
+    lv_obj_t *label = lv_label_create(area);
+    lv_label_set_text(label, text);
+    lv_obj_set_style_text_color(label, lv_color_hex(UI_COL_INK_2), 0);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_ext_14, 0);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(label, 400);
+
+    const int count = linked ? 3 : 2;
+    for (int i = 0; i < count; ++i) {
+      // 1 = archive and release, 2 = archive and keep, 0 = cancel.
+      const int choice = linked ? (i == 0 ? 1 : i == 1 ? 2 : 0) : (i == 0 ? 2 : 0);
+      const char* caption =
+        choice == 1 ? confirmTr("Archivieren und Tag freigeben", "Archive and release tag", "Archiver et libérer le tag") :
+        choice == 2 ? (linked ? confirmTr("Archivieren, Tag behalten", "Archive, keep tag", "Archiver, conserver le tag")
+                              : confirmTr("Archivieren", "Archive", "Archiver")) :
+                      T(STR_CANCEL);
+      lv_obj_t *btn = lv_btn_create(box);
+      if (linked) {
+        lv_obj_set_size(btn, 412, 42);
+        lv_obj_set_pos(btn, 12, 164 + i * 46);
+      } else {
+        // Cancel on the left, as in the other two-button questions.
+        lv_obj_set_size(btn, 200, 52);
+        lv_obj_set_pos(btn, choice == 0 ? 12 : 224, 112);
+      }
+      lv_obj_set_style_radius(btn, 8, 0);
+      lv_obj_set_user_data(btn, (void *)(intptr_t)choice);
+      lv_obj_add_event_cb(btn, [](lv_event_t *e) {
+        const int c = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target(e));
+        closeConfirmPopup();
+        if (c) {
+          s_archive_release = c == 1;
+          s_archive_asked = true;
+          s_job = CJ_ARCHIVE;
+        }
+      }, LV_EVENT_CLICKED, NULL);
+      lv_obj_t *l = lv_label_create(btn);
+      lv_label_set_text(l, caption);
+      lv_obj_set_style_text_font(l, &lv_font_montserrat_ext_16, 0);
+      lv_obj_center(l);
+      if (choice == 0) styleLeaveButton(btn);
+      else if (linked && choice == 2) uiBtnRole(btn, BTN_NEUTRAL);
+      else uiBtnRole(btn, BTN_CONFIRM);
+    }
+    return;
+  }
 
   lv_obj_t *lbl_q = lv_label_create(box);
   lv_label_set_text(lbl_q, msg);

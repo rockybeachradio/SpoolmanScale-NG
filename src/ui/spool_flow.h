@@ -56,6 +56,7 @@ void showLinkEntryPopup(bool is_bambu);
 void slimCreateFromFilamentStart();
 void closeLinkEntryPopup();
 void showIdInputPopup(bool is_bambu, bool is_copy = false);
+void showLinkIdFromCopyMenu();
 void closeIdInputPopup();
 void linkIdLookupAndPatch(int entered_id, bool is_bambu);
 // add_mode turns the popup from "already tagged, overwrite?" into "already has

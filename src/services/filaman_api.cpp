@@ -1190,6 +1190,53 @@ static int filamanSpoolHoldingTag(const char* base_url, const char* api_key,
   return 0;
 }
 
+static bool sameTag(const char* a, const char* hex) {
+  if (!a || !a[0] || !hex || !hex[0]) return false;
+  char n[40];
+  tagUidNormalize(a, n, sizeof(n));
+  return n[0] && strcasecmp(n, hex) == 0;
+}
+
+int filamanFindTagHolder(const char* base_url, const char* api_key, const char* uuid, int* status) {
+  char hex[40];
+  tagUidNormalize(uuid ? uuid : "", hex, sizeof(hex));
+  if (status) *status = 200;
+  if (!hex[0]) return 0;
+  SpiRamAllocator alloc;
+  JsonDocument doc(&alloc);
+  const int code = filamanGetSpoolListJson(base_url, api_key, true, doc, hex, 20, 8000);
+  if (status) *status = code;
+  if (code != 200) return 0;
+  for (JsonObjectConst sp : doc.as<JsonArrayConst>()) {
+    if (sameTag(sp["extra"]["tag"] | "", hex) || sameTag(sp["extra"]["tag2"] | "", hex))
+      return sp["id"] | 0;
+  }
+  if (filamanLastListPartial()) {
+    if (status) *status = -2;
+  }
+  return 0;
+}
+
+int filamanReleaseTagFrom(const char* base_url, const char* api_key, int spool_id, const char* uuid) {
+  char hex[40];
+  tagUidNormalize(uuid ? uuid : "", hex, sizeof(hex));
+  SpiRamAllocator alloc;
+  JsonDocument doc(&alloc);
+  int code = filamanGetSpoolJson(base_url, api_key, spool_id, doc, 8000);
+  if (code != 200) return code;
+  const char* t = doc["extra"]["tag"] | "";
+  const char* t2 = doc["extra"]["tag2"] | "";
+  if (sameTag(t, hex)) {
+    // Preserve the other flange's tag when the primary slot is freed.
+    if (t2[0]) return filamanPatchRfidUid(base_url, api_key, spool_id, t2, 8000)
+                      == 200 ? filamanPatchRfidUid2(base_url, api_key, spool_id, nullptr, 8000) : -1;
+    return filamanPatchRfidUid(base_url, api_key, spool_id, nullptr, 8000);
+  }
+  if (sameTag(t2, hex))
+    return filamanPatchRfidUid2(base_url, api_key, spool_id, nullptr, 8000);
+  return 200;
+}
+
 int filamanLinkRfidUid(const char* base_url, const char* api_key, int spool_id,
                        const char* uuid, char* out_note, size_t note_size,
                        uint32_t timeout_ms) {

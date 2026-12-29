@@ -183,6 +183,12 @@ void filamanForgetRfidSlot2();
 // Link that clears the way first. rfid_uid is UNIQUE, so claiming a UID that
 // another spool still holds fails with HTTP 500. Takes it off that spool,
 // keeps whatever the target had in custom_fields.previous_tag, then patches.
+// Read-only search for another spool holding this tag. Positive holder id,
+// 0 when none, or a negative result when the search itself failed (-32000).
+int filamanFindTagHolder(const char* base_url, const char* api_key, const char* uuid, int* status);
+// Remove only this tag from the spool holding it.
+int filamanReleaseTagFrom(const char* base_url, const char* api_key, int spool_id, const char* uuid);
+
 int filamanLinkRfidUid(const char* base_url, const char* api_key, int spool_id,
                        const char* uuid, char* out_note, size_t note_size,
                        uint32_t timeout_ms = 8000);

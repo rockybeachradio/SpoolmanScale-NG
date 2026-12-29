@@ -36,6 +36,7 @@
 #include "services/spool_tare.h"
 #include "ui/theme.h"
 #include "ui/db_pick_screen.h"
+#include "services/filament_db.h"
 #include "ui/entry_tile.h"
 #include "ui/tag_create_popup.h"
 #include "ui/copy_tagless.h"
@@ -552,7 +553,10 @@ static bool unknownNtagOnReader() {
 // from the tag or from the filament database.
 static void copyEntryTiles(bool offer_from_tag, bool offer_from_db) {
   const bool from_filament = copyTaglessActive() || unknownNtagOnReader();
-  const int n = 3 + (offer_from_tag ? 1 : 0) + (offer_from_db ? 1 : 0) + (from_filament ? 1 : 0);
+  const bool can_link = !copyTaglessActive() && !sm_found &&
+                        (link_tag_uid[0] || strlen(g_tag.tray_uuid) == 32);
+  const int n = 3 + (offer_from_tag ? 1 : 0) + (offer_from_db ? 1 : 0) +
+                (from_filament ? 1 : 0) + (can_link ? 1 : 0);
   int i = 0;
   if (from_filament)
     entryTileTitled(scr_copy_entry, entryGridRect(i++, n), LV_SYMBOL_PLUS,
@@ -570,6 +574,12 @@ static void copyEntryTiles(bool offer_from_tag, bool offer_from_db) {
     link_id_input[0] = '\0';
     showIdInputPopup(strlen(g_tag.tray_uuid) == 32, true);
   });
+  if (can_link)
+    entryTile(scr_copy_entry, entryGridRect(i++, n), LV_SYMBOL_EDIT, T(STR_LINK_ID_BTN),
+              [](lv_event_t *e) {
+      logSD("BTN: CopyEntry -> Link by Spool ID");
+      showLinkIdFromCopyMenu();
+    });
   entryTile(scr_copy_entry, entryGridRect(i++, n), LV_SYMBOL_LIST, T(STR_COPY_ACTIVE_BTN),
             [](lv_event_t *e) {
     logSD("BTN: CopyEntry -> Active spools");
@@ -584,8 +594,13 @@ static void copyEntryTiles(bool offer_from_tag, bool offer_from_db) {
   });
   if (offer_from_tag)
     entryTile(scr_copy_entry, entryGridRect(i++, n), LV_SYMBOL_PLUS, T(STR_NEWTAG_BTN), tagCreateEntryTap);
-  if (offer_from_db)
-    entryTile(scr_copy_entry, entryGridRect(i++, n), LV_SYMBOL_PLUS, T(STR_DBPICK_BTN), dbPickEntryTap);
+  if (offer_from_db) {
+    lv_obj_t* db = entryTile(scr_copy_entry, entryGridRect(i++, n), LV_SYMBOL_PLUS, T(STR_DBPICK_BTN), dbPickEntryTap);
+    if (db && fdbInactive()) {
+      lv_obj_add_state(db, LV_STATE_DISABLED);
+      lv_obj_set_style_opa(db, LV_OPA_50, 0);
+    }
+  }
   logSDf("SHOW: CopyEntry tiles=%d filament=%d tag=%d db=%d link_uid=%d sm_found=%d", n,
          (int)from_filament, (int)offer_from_tag, (int)offer_from_db, (int)(link_tag_uid[0] != 0),
          (int)sm_found);
@@ -673,6 +688,12 @@ void showCopyEntryPopup() {
   // spool by itself; a blank NTAG through the filament database. Never both.
   const bool offer_from_tag = tagCreateOffered();
   const bool offer_from_db  = !offer_from_tag && dbPickOffered();
+  if (offer_from_db && fdbInactive()) {
+    char inactive[160];
+    backendText(T(backendIsFilaMan() ? STR_DBPICK_FM_NO_PLUGIN : STR_DBPICK_NEEDS_NEWER),
+                inactive, sizeof(inactive));
+    lv_label_set_text(lbl_ctx, inactive);
+  }
   copyEntryTiles(offer_from_tag, offer_from_db);
 }
 
@@ -903,14 +924,9 @@ void copyFlowDeferredActions() {
   if (copy_fetch_pending) {
     copy_fetch_pending = false;
     copy_flow_archived = copy_fetch_archived;
-    const bool is_bambu_tag = (strlen(g_tag.tray_uuid) == 32);
-    if (is_bambu_tag) {
-      // Bambu: use the material filter if available, else show all.
-      copyFetchStart(copy_fetch_archived, strlen(g_tag.material) > 0 ? g_tag.material : "");
-    } else {
-      // NTAG: always through the vendor/material picker.
-      linkPickerForCopy(copy_fetch_archived);
-    }
+    // Every tag, Bambu included, chooses maker, then filament, then spool,
+    // as the WebUI does.
+    linkPickerForCopy(copy_fetch_archived);
   }
   if (copy_create_pending) {
     copy_create_pending = false;

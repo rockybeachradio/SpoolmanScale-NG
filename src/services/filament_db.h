@@ -141,6 +141,11 @@ void     fdbTake();
 // server that answered 404 (an older Spoolman, FilaMan without the plugin)
 // stays on offer: the picker tells the reason when it is opened.
 bool fdbOffered();
+// FilaMan (or another database server) answered that the database is not
+// there. Remembered for ten minutes by the database service itself.
+bool fdbInactive();
+// Nonzero while a matching load is remembered as failed: its HTTP code.
+int  fdbCachedFailure(FdbJob job, const char* maker = nullptr, const char* material = nullptr);
 
 // Whether the index is loaded, for this backend, and young enough. It stays
 // between two openings of the picker (about 20 kB of PSRAM), and comes back

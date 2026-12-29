@@ -1,4 +1,5 @@
 #include "spool_flow.h"
+#include "services/filaman_api.h"
 #include "ui_common.h"
 #include "navigation.h"
 #include "app/app_state.h"
@@ -42,6 +43,7 @@
 #include "ui/second_tag_popup.h"
 #include "ui/spoolman_lookup.h"
 #include "services/spool_tare.h"
+#include "services/filament_catalog.h"
 #include "ui/tag_write_popup.h"
 #include "ui/tag_spool_compare.h"
 #include "ui/theme.h"
@@ -223,6 +225,8 @@ lv_obj_t *btn_copy = nullptr;
 
 // Popup control: prevents immediate re-display after cancel
 static bool id_popup_is_bambu = false;  // shared between numpad lambdas
+static bool s_link_from_copy_menu = false;
+static bool s_link_conflict_approved = false;
 static bool id_popup_is_copy   = false;  // true = copy flow, false = link flow
 static void idPadSay(const char *text, bool refusal);
 static void showLinkConfirmPopup(int idx);
@@ -285,7 +289,8 @@ enum LinkNav {
   LNAV_MATSUB_BACK,    // sub-material list -> material list
   LNAV_MATSUB_ROW,     // sub-material list -> spool list
   LNAV_VENDOR_ROW,     // vendor list -> material list
-  LNAV_FIL_BACK        // filament list -> vendor list (slim create)
+  LNAV_FIL_BACK,       // filament list -> vendor list (slim create)
+  LNAV_COPY_FIL_ROW    // copy flow: filament -> its spools
 };
 static LinkNav link_nav_pending = LNAV_NONE;
 static char    link_nav_vendor[32] = "";   // the vendor a row picked
@@ -549,9 +554,10 @@ static LinkFilterVerdict linkFilterVerdict(JsonObjectConst spool, bool is_bambu,
 static bool linkFetchBuild(JsonDocument& doc, bool from_cache, bool is_bambu,
                            const char* material_filter, bool archived_only);
 static void linkFetchTryStart();
+static bool s_catalog_display = false;
 
 // A link list on its way from the backend worker, see fetchAllSpoolsForLink().
-enum LinkFetchState : uint8_t { LF_IDLE, LF_WAIT_SLOT, LF_LOADING };
+enum LinkFetchState : uint8_t { LF_IDLE, LF_WAIT_SLOT, LF_LOADING, LF_CATALOG };
 static LinkFetchState s_lf_state      = LF_IDLE;
 static bool           s_lf_cancelled  = false;
 static bool           s_lf_is_bambu   = false;
@@ -956,6 +962,7 @@ static void linkFetchFinish(bool ok) {
 // never arrived is not an empty one: the popup says why, and nothing opens.
 static void linkFetchRun(bool is_bambu, const char* material_filter, bool archived_only,
                          LinkFetchNext next) {
+  s_catalog_display = false;
   if (s_lf_state == LF_LOADING && s_lf_cancelled) {
     s_lf_queued          = true;
     s_lf_queued_bambu    = is_bambu;
@@ -997,8 +1004,68 @@ static void linkFetchTryStart() {
   s_lf_state = LF_LOADING;
 }
 
+
+// Fills the picker rows from the shared filament catalogue.
+static bool linkBuildCatalog() {
+  linkSpoolsFree();
+  s_catalog_display = true;
+  link_list_from_cache = false;
+  link_list_reloadable = false;
+  if (!filamentCatalogCached()) return false;
+  const int n = filamentCatalogCount();
+  // Cached catalogue can legitimately be empty.
+  if (n <= 0) {
+    // Distinguish an empty successful catalogue below.
+    return filamentCatalogLoad() == 200;
+  }
+  link_spools = (UnlinkedSpool*)heap_caps_calloc(n, sizeof(UnlinkedSpool), MALLOC_CAP_SPIRAM);
+  if (!link_spools) {
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) > (size_t)n * sizeof(UnlinkedSpool) + 40000U)
+      link_spools = (UnlinkedSpool*)calloc(n, sizeof(UnlinkedSpool));
+  }
+  if (!link_spools) {
+    logSD("Filament catalogue: no memory for display rows");
+    return false;
+  }
+  link_spools_capacity = n;
+  for (int i = 0; i < n; ++i) {
+    const CatalogFilament* c = filamentCatalogAt(i);
+    if (!c) break;
+    UnlinkedSpool& r = link_spools[link_spool_count++];
+    r.id = c->template_id;
+    r.from_cache = false;
+    r.article_hit = false;
+    utf8Cut(c->name, sizeof(r.name) - 1, r.name, sizeof(r.name));
+    utf8Cut(c->vendor, sizeof(r.vendor) - 1, r.vendor, sizeof(r.vendor));
+    utf8Cut(c->material, sizeof(r.material) - 1, r.material, sizeof(r.material));
+    snprintf(r.color_hex, sizeof(r.color_hex), "#%s", c->color);
+    r.total = c->weight;
+    r.remaining = c->weight;
+    r.filament_id = c->id;
+    r.spool_weight = c->spool_weight;
+  }
+  qsort(link_spools, link_spool_count, sizeof(UnlinkedSpool), compareLinkSpools);
+  return true;
+}
+
 static void linkFetchTick() {
   if (s_lf_state == LF_IDLE) return;
+  if (s_lf_state == LF_CATALOG) {
+    if (!s_lf_cancelled && linkWaitCardCancelTake()) {
+      linkWaitCardHide();
+      s_lf_cancelled = true;
+      linkFetchFinish(false);   // the worker may finish into the cache
+    }
+    if (filamentCatalogBusy()) return;
+    const bool cancelled = s_lf_cancelled;
+    s_lf_state = LF_IDLE;
+    s_lf_cancelled = false;
+    if (!cancelled) {
+      linkWaitCardHide();
+      linkFetchFinish(linkBuildCatalog());
+    }
+    return;
+  }
 
   // Only while the card is this flow's: after a cancel, with the list still
   // coming in, it may already be standing for the copy list.
@@ -1072,6 +1139,44 @@ static void linkFetchTick() {
 }
 
 // The picker starts from its first level, for a link and for a copy alike.
+// Copy flow: manufacturer -> filament -> spools of that filament.
+static bool s_copy_fil_flow = false;
+static bool s_copy_fil_selected = false;
+struct CopyFilamentKey {
+  int id;
+  char vendor[32];
+  char name[48];
+  char material[16];
+  char color[SPOOL_COLOR_HEX_MAX];
+};
+static CopyFilamentKey s_copy_fil = {};
+
+static const char* copyColor(const char* c) { return c && c[0] == '#' ? c + 1 : (c ? c : ""); }
+
+static bool copySameFilament(const CopyFilamentKey& k, const UnlinkedSpool& s) {
+  if (k.id > 0 && s.filament_id > 0) return k.id == s.filament_id;
+  const char* vn = s.vendor[0] ? s.vendor : T(STR_STATUS_UNKNOWN);
+  return strcmp(k.vendor, vn) == 0 ? (
+      strcmp(k.name, s.name) == 0 && strcmp(k.material, s.material) == 0 &&
+      strcasecmp(copyColor(k.color), copyColor(s.color_hex)) == 0) : false;
+}
+
+static void copyFilamentKey(CopyFilamentKey& k, const UnlinkedSpool& s) {
+  memset(&k, 0, sizeof(k));
+  k.id = s.filament_id;
+  const char* vn = s.vendor[0] ? s.vendor : T(STR_STATUS_UNKNOWN);
+  snprintf(k.vendor, sizeof(k.vendor), "%s", vn);
+  snprintf(k.name, sizeof(k.name), "%s", s.name);
+  snprintf(k.material, sizeof(k.material), "%s", s.material);
+  snprintf(k.color, sizeof(k.color), "%s", s.color_hex);
+}
+
+static bool copySameRows(const UnlinkedSpool& a, const UnlinkedSpool& b) {
+  if (a.filament_id > 0 && b.filament_id > 0) return a.filament_id == b.filament_id;
+  return strcmp(a.name, b.name) == 0 && strcmp(a.material, b.material) == 0 &&
+         strcasecmp(copyColor(a.color_hex), copyColor(b.color_hex)) == 0;
+}
+
 void linkPickerReset() {
   link_selected_material[0] = 0;
   link_selected_material_full[0] = 0;
@@ -1081,6 +1186,8 @@ void linkPickerReset() {
 // An NTAG copy goes through the vendor and material picker of the link flow;
 // the row it ends on opens the copy confirmation instead of a link.
 void linkPickerForCopy(bool archived) {
+  s_copy_fil_flow = false;
+  s_copy_fil_selected = false;
   copy_flow_via_list = true;
   copy_by_filament = false;
   link_flow_is_bambu = false;
@@ -1197,6 +1304,11 @@ static LinkRowRefresh linkRefreshRow(int idx) {
 // Tears down every screen of the link flow and frees the PSRAM spool list.
 // Both the successful and the aborted path need exactly this.
 static void closeLinkOverlays() {
+  if (s_link_from_copy_menu) {
+    releaseScreen(&scr_copy_entry);
+    s_link_from_copy_menu = false;
+  }
+  s_link_conflict_approved = false;
   releaseScreen(&scr_link_entry);
   // Through its own close: that one also clears id_input_open and the two
   // labels. Deleting the numpad by hand left the flag standing, and every
@@ -1438,6 +1550,30 @@ static void armLinkFollowUps(int spool_id, bool is_bambu) {
 static char s_link_uid_hold[24] = "";
 
 void doLinkPatch(int spool_id, bool is_bambu) {
+  if (s_link_from_copy_menu && !s_link_conflict_approved && backendIsFilaMan()) {
+    const char* uid = is_bambu ? g_tag.tray_uuid :
+                      (link_tag_uid[0] ? link_tag_uid : s_link_uid_hold);
+    if (uid[0]) {
+      int status = 0;
+      const int holder = filamanFindTagHolder(backendBaseUrl(), filamanApiKey(), uid, &status);
+      if (status != 200) {
+        s_last_link_ok = false;
+        statusMessageShow(T(STR_LINK_NO_CONNECTION), UI_COL_BAD_TEXT);
+        closeLinkOverlays();
+        return;
+      }
+      if (holder > 0 && holder != spool_id) {
+        s_last_link_ok = false;
+        s_move_spool_id = spool_id;
+        s_move_from_id = holder;
+        s_move_is_bambu = is_bambu;
+        s_move_additional = false;
+        snprintf(s_move_uid, sizeof(s_move_uid), "%s", uid);
+        tagmove_ask_pending = true;
+        return;
+      }
+    }
+  }
   // Creality tags only: the weak 4 byte tags this is for are read only with
   // them on, and with them off a link behaves exactly as before.
   if (g_creality_tags && !is_bambu && !link_tag_uid[0] && s_link_uid_hold[0]) {
@@ -1735,6 +1871,22 @@ static void showTagMovePopup() {
 // Takes the tag off the spool that holds it and runs the link again. On the
 // loop task: two requests.
 static void runTagMove() {
+  if (s_link_from_copy_menu && backendIsFilaMan()) {
+    const int released = serverReachNote(
+        filamanReleaseTagFrom(backendBaseUrl(), filamanApiKey(), s_move_from_id, s_move_uid), true);
+    logSDf("TAG MOVE: FilaMan '%s' off spool %d HTTP %d", s_move_uid, s_move_from_id, released);
+    if (released < 200 || released >= 300) {
+      showInfoPopup(STR_TAGMOVE_FAILED, STR_CU_NOT_WRITTEN, INFO_WARN);
+      return;
+    }
+    if (!s_move_is_bambu) {
+      strncpy(link_tag_uid, s_move_uid, sizeof(link_tag_uid) - 1);
+      link_tag_uid[sizeof(link_tag_uid) - 1] = 0;
+    }
+    s_link_conflict_approved = true;
+    doLinkPatch(s_move_spool_id, s_move_is_bambu);
+    return;
+  }
   const char* native_uid = tagNativeUid(s_move_uid);
   const int code = serverReachNote(backendUnlinkTag(cfg_spoolman_base, s_move_from_id, native_uid, 8000), true);
   logSDf("TAG MOVE: '%s' off spool %d HTTP %d", native_uid, s_move_from_id, code);
@@ -2299,12 +2451,16 @@ static bool onIdDone(const char *text) {
 // Back and Cancel: the entry it was opened from shows again, the loop
 // clears the flags.
 static void onIdLeave() {
-  lv_obj_t *entry = id_popup_is_copy ? scr_copy_entry : scr_link_entry;
+  lv_obj_t *entry = (id_popup_is_copy || s_link_from_copy_menu) ? scr_copy_entry : scr_link_entry;
   if (entry) lv_obj_clear_flag(entry, LV_OBJ_FLAG_HIDDEN);
   show_id_input_pending = true;
 }
 
 void showIdInputPopup(bool is_bambu, bool is_copy) {
+  if (is_copy || scr_link_entry) {
+    s_link_from_copy_menu = false;
+    s_link_conflict_approved = false;
+  }
   logSDf("SHOW: IdInputPopup bambu=%d copy=%d", (int)is_bambu, (int)is_copy);
   id_popup_is_bambu = is_bambu;
   id_popup_is_copy  = is_copy;
@@ -2331,6 +2487,27 @@ void showIdInputPopup(bool is_bambu, bool is_copy) {
   idPadRelease();
   showNumPad(spec);
   id_input_open = true;  // suppress NFC Spoolman query while the pad is open
+}
+
+void showLinkIdFromCopyMenu() {
+  const bool bambu = strlen(g_tag.tray_uuid) == 32;
+  if (copyTaglessActive() || (!bambu && !link_tag_uid[0])) {
+    statusMessageShow(T(STR_LINK_NO_TAG), UI_COL_BAD_TEXT);
+    return;
+  }
+  copy_flow_via_list = false;
+  copy_by_filament = false;
+  s_additional_link = false;
+  s_link_from_copy_menu = true;
+  s_link_conflict_approved = false;
+  link_flow_is_bambu = bambu;
+  snprintf(s_link_uid_hold, sizeof(s_link_uid_hold), "%s", bambu ? "" : link_tag_uid);
+  // The menu underneath stays for Back and Cancel. Rows of an earlier copy
+  // list are no authority for a link.
+  if (scr_link_entry) releaseScreen(&scr_link_entry);
+  linkSpoolsFree();
+  link_id_input[0] = '\0';
+  showIdInputPopup(bambu, false);
 }
 
 void closeIdInputPopup() {
@@ -2379,6 +2556,7 @@ void addListMoreInfoText(lv_obj_t* list, const char* text) {
 static bool linkRowMatches(const UnlinkedSpool &s, const char* vendor_name,
                            const char* material_prefix, const char* material_full) {
   if (linkSpoolSkip(s)) return false;
+  if (s_copy_fil_selected && copy_flow_via_list) return copySameFilament(s_copy_fil, s);
 
   if (link_flow_is_bambu) {
     // The tag names its own vendor, so only Bambu spools can answer to it.
@@ -2732,6 +2910,9 @@ void showFilteredSpoolList(const char* vendor_name, const char* material_prefix,
   if (link_flow_is_bambu) {
     snprintf(title_buf, sizeof(title_buf), "Bambu %s - %d",
       g_tag.material[0] ? g_tag.material : "", display_count);
+  } else if (s_copy_fil_selected && copy_flow_via_list) {
+    snprintf(head, sizeof(head), "%s", s_copy_fil.name[0] ? s_copy_fil.name : s_copy_fil.material);
+    uiFitHeaderTitle(title_buf, sizeof(title_buf), head, count_tail, &lv_font_montserrat_ext_16);
   } else if (material_full && material_full[0]) {
     snprintf(head, sizeof(head), "%s %s", vendor_name, material_full);
     uiFitHeaderTitle(title_buf, sizeof(title_buf), head, count_tail, &lv_font_montserrat_ext_16);
@@ -3413,7 +3594,24 @@ static void showFilamentList(const char* vendor_name) {
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
 
-  int n = 0, counts[SLIM_FIL_MAX] = {};
+  // Index storage lives in PSRAM for the complete backend catalogue.
+  const int capacity = s_catalog_display ? 600 : SLIM_FIL_MAX;
+  int* rep = slim_fil_rep;
+  int small_counts[SLIM_FIL_MAX] = {};
+  int* counts = small_counts;
+  int* allocated = nullptr;
+  if (s_catalog_display) {
+    const int needed = link_spool_count > 0 ? link_spool_count : 1;
+    allocated = (int*)heap_caps_calloc(needed * 2, sizeof(int), MALLOC_CAP_SPIRAM);
+  }
+  int limit = SLIM_FIL_MAX;
+  if (allocated) {
+    rep = allocated;
+    counts = allocated + (link_spool_count > 0 ? link_spool_count : 1);
+    limit = link_spool_count > 0 ? link_spool_count : 1;
+    if (limit > capacity) limit = capacity;
+  }
+  int n = 0;
   bool cut = false;
   const char* unknown = T(STR_STATUS_UNKNOWN);
   for (int i = 0; i < link_spool_count; i++) {
@@ -3422,10 +3620,10 @@ static void showFilamentList(const char* vendor_name) {
     const char* vn = s.vendor[0] ? s.vendor : unknown;
     if (strcasecmp(vn, vendor_name) != 0) continue;   // strictly this maker
     int j = 0;
-    for (; j < n; j++) if (link_spools[slim_fil_rep[j]].filament_id == s.filament_id) break;
+    for (; j < n; j++) if (link_spools[rep[j]].filament_id == s.filament_id) break;
     if (j < n) { counts[j]++; continue; }
-    if (n >= SLIM_FIL_MAX) { cut = true; continue; }
-    slim_fil_rep[n] = i; counts[n] = 1; n++;
+    if (n >= limit) { cut = true; continue; }
+    rep[n] = i; counts[n] = 1; n++;
   }
 
   LvListRows rows;
@@ -3434,22 +3632,25 @@ static void showFilamentList(const char* vendor_name) {
     if (!lvListRowFits(&rows, f)) break;
     lv_obj_t *row = listRowCreate(list, LR_FRAME_SPOOL, 452, 50);
     if (!row) { logSDf("FilamentList: no room for a row, list cut at %d", f); break; }
-    const UnlinkedSpool &s = link_spools[slim_fil_rep[f]];
+    const UnlinkedSpool &s = link_spools[rep[f]];
     lv_obj_t *sw = listRowSwatch(row, s.color_hex);
     lv_obj_align(sw, LV_ALIGN_LEFT_MID, 10, 0);
     char joined[96]; joinMaterialName(s.material, s.name, joined, sizeof(joined));
     lv_obj_t *lbl = listRowLabel(row, LR_TEXT_NAME, joined);
     lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 52, 0);
     labelDotLine(lbl, 300);
-    char cnt_buf[12]; snprintf(cnt_buf, sizeof(cnt_buf), "%d x", counts[f]);
+    char cnt_buf[12] = "";
+    if (!(s_catalog_display && !filamentCatalogFallback()))
+      snprintf(cnt_buf, sizeof(cnt_buf), "%d x", counts[f]);
     lv_obj_t *lbl_cnt = listRowLabel(row, LR_TEXT_COUNT, cnt_buf);
     lv_obj_align(lbl_cnt, LV_ALIGN_RIGHT_MID, -16, 0);
     lv_obj_add_event_cb(row, [](lv_event_t *e) {
-      const int f = (intptr_t)lv_event_get_user_data(e);
-      if (f < 0 || f >= SLIM_FIL_MAX || !link_spools) return;
-      linkCopyConfirmFromRow(slim_fil_rep[f]);   // flags only, see there
-    }, LV_EVENT_CLICKED, (void*)(intptr_t)f);
+      const int i = (intptr_t)lv_event_get_user_data(e);
+      if (i < 0 || i >= link_spool_count || !link_spools) return;
+      linkCopyConfirmFromRow(i);   // flags only, see there
+    }, LV_EVENT_CLICKED, (void*)(intptr_t)rep[f]);
   }
+  if (allocated) free(allocated);
   if (n == 0) {
     lv_obj_t *lbl_empty = lv_label_create(scr_link_fil);
     { char eb[80]; backendText(T(STR_NO_VENDORS), eb, sizeof(eb)); lv_label_set_text(lbl_empty, eb); }
@@ -3463,13 +3664,158 @@ static void showFilamentList(const char* vendor_name) {
 
 void slimCreateFromFilamentStart() {
   logSD("Slim: unknown tag -> maker -> filament -> new spool");
-  linkPickerForCopy(false);   // active spools; resets copy_by_filament
+  if (!filamentCatalogSupported()) {
+    linkPickerForCopy(false);   // BamBuddy creates spools from existing templates
+    copy_by_filament = true;
+    return;
+  }
+  if (s_lf_state != LF_IDLE || !wifi_ok) return;
+  copy_flow_via_list = true;
   copy_by_filament = true;
+  link_flow_is_bambu = false;
+  linkPickerReset();
+  linkSpoolsFree();
+  s_lf_next = LF_NEXT_COPY_VENDOR;
+  s_lf_cancelled = false;
+  if (filamentCatalogCached()) {
+    linkFetchFinish(linkBuildCatalog());
+    return;
+  }
+  if (filamentCatalogStartAsync()) {
+    s_lf_state = LF_CATALOG;
+    linkWaitCardShow();
+    return;
+  }
+  linkFetchFinish(false);
+}
+
+static void showCopyFilamentGroups(const char* vendor_name) {
+  logSDf("SHOW: CopyFilaments vendor=%s", vendor_name);
+  s_copy_fil_flow = true;
+  s_copy_fil_selected = false;
+  releaseScreen(&scr_link_mat);
+  strncpy(link_selected_vendor, vendor_name, sizeof(link_selected_vendor) - 1);
+  link_selected_vendor[sizeof(link_selected_vendor) - 1] = '\0';
+  scr_link_mat = buildLinkOverlay();
+
+  // Fixed header: back to the makers, title, X out to the main screen.
+  lv_obj_t *hdr = lv_obj_create(scr_link_mat);
+  lv_obj_set_size(hdr, 480, 52); lv_obj_set_pos(hdr, 0, 0);
+  lv_obj_set_style_bg_color(hdr, lv_color_hex(UI_COL_GROUND), 0);
+  lv_obj_set_style_border_width(hdr, 0, 0);
+  lv_obj_set_style_pad_all(hdr, 0, 0);
+  lv_obj_set_style_radius(hdr, 0, 0);
+  lv_obj_clear_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+  char title_buf[96];
+  uiFitHeaderTitle(title_buf, sizeof(title_buf), vendor_name, "", &lv_font_montserrat_ext_16);
+  lv_obj_t *lbl_title = lv_label_create(hdr);
+  lv_label_set_text(lbl_title, title_buf);
+  lv_obj_set_style_text_font(lbl_title, &lv_font_montserrat_ext_16, 0);
+  uiStyleSubTitle(lbl_title, 0, true);
+  lv_obj_t *btn_back = lv_btn_create(hdr);
+  lv_obj_set_size(btn_back, 44, 44); lv_obj_set_pos(btn_back, 4, 4);
+  uiStyleBackBtn(btn_back);
+  lv_obj_add_event_cb(btn_back, [](lv_event_t *e) {
+    logSD("BTN: FilamentList -> Back");
+    link_nav_pending = LNAV_FIL_BACK;
+  }, LV_EVENT_CLICKED, NULL);
+  { lv_obj_t *l = lv_label_create(btn_back); lv_label_set_text(l, LV_SYMBOL_LEFT);
+    lv_obj_set_style_text_color(l, lv_color_hex(UI_COL_ACCENT), 0);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_ext_18, 0); lv_obj_center(l); }
+  lv_obj_t *btn_x = lv_btn_create(hdr);
+  lv_obj_set_size(btn_x, 44, 44);
+  lv_obj_align(btn_x, LV_ALIGN_RIGHT_MID, -4, 0);
+  lv_obj_set_style_radius(btn_x, 8, 0);
+  lv_obj_add_event_cb(btn_x, [](lv_event_t *e) {
+    logSD("BTN: FilamentList -> Cancel");
+    link_overlays_close_pending = true;   // closed from the loop, not here
+    copy_flow_via_list = false;
+    copy_by_filament = false;
+  }, LV_EVENT_CLICKED, NULL);
+  { lv_obj_t *l = lv_label_create(btn_x); lv_label_set_text(l, LV_SYMBOL_CLOSE);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_ext_18, 0); lv_obj_center(l); }
+  uiBtnRole(btn_x, BTN_CLOSE);
+  lv_obj_t *div = lv_obj_create(scr_link_mat);
+  lv_obj_set_size(div, 480, 1); lv_obj_set_pos(div, 0, 52);
+  lv_obj_set_style_bg_color(div, lv_color_hex(UI_COL_LINE), 0);
+  lv_obj_set_style_border_width(div, 0, 0);
+  lv_obj_set_style_radius(div, 0, 0);
+  lv_obj_set_style_pad_all(div, 0, 0);
+
+  // The only part that scrolls: a vertical swipe, scrollbar while it can.
+  lv_obj_t *list = lv_obj_create(scr_link_mat);
+  lv_obj_set_size(list, 460, 264);
+  lv_obj_set_pos(list, 10, 56);
+  lv_obj_set_style_bg_color(list, lv_color_hex(UI_COL_GROUND), 0);
+  lv_obj_set_style_border_width(list, 0, 0);
+  lv_obj_set_style_pad_all(list, 2, 0);
+  lv_obj_set_style_radius(list, 0, 0);
+  lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scroll_dir(list, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
+
+  const int needed = link_spool_count > 0 ? link_spool_count : 1;
+  int* data = (int*)heap_caps_calloc(needed * 2, sizeof(int), MALLOC_CAP_SPIRAM);
+  if (!data && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) > (size_t)needed * 2 * sizeof(int) + 40000U)
+    data = (int*)calloc(needed * 2, sizeof(int));
+  int n = 0;
+  LvListRows rows;
+  lvListRowsBegin(&rows, "CopyFilaments");
+  if (data && link_spools) {
+    int* rep = data;
+    int* counts = data + needed;
+    for (int i = 0; i < link_spool_count; ++i) {
+      const UnlinkedSpool& s = link_spools[i];
+      if (linkSpoolSkip(s)) continue;
+      const char* vn = s.vendor[0] ? s.vendor : T(STR_STATUS_UNKNOWN);
+      if (strcasecmp(vn, link_selected_vendor) != 0) continue;
+      int j = 0;
+      for (; j < n; ++j) if (copySameRows(link_spools[rep[j]], s)) break;
+      if (j < n) { counts[j]++; continue; }
+      rep[n] = i; counts[n] = 1; ++n;
+    }
+    for (int f = 0; f < n; ++f) {
+      if (!lvListRowFits(&rows, f)) break;
+      lv_obj_t* row = listRowCreate(list, LR_FRAME_SPOOL, 452, 56);
+      if (!row) break;
+      const UnlinkedSpool& s = link_spools[rep[f]];
+      lv_obj_t* sw = listRowSwatch(row, s.color_hex);
+      lv_obj_align(sw, LV_ALIGN_LEFT_MID, 10, 0);
+      lv_obj_t* name = listRowLabel(row, LR_TEXT_NAME, s.name[0] ? s.name : s.material);
+      lv_obj_align(name, LV_ALIGN_TOP_LEFT, 52, 5);
+      labelDotLine(name, 320);
+      char detail[40];
+      snprintf(detail, sizeof(detail), "%s  #%s", s.material, copyColor(s.color_hex));
+      lv_obj_t* sub = listRowLabel(row, LR_TEXT_WEIGHT, detail);
+      lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, 52, -6);
+      labelDotLine(sub, 320);
+      char cnt[12]; snprintf(cnt, sizeof(cnt), "%d x", counts[f]);
+      lv_obj_t* count = listRowLabel(row, LR_TEXT_COUNT, cnt);
+      lv_obj_align(count, LV_ALIGN_RIGHT_MID, -16, 0);
+      lv_obj_add_event_cb(row, [](lv_event_t* e) {
+        const int i = (int)(intptr_t)lv_event_get_user_data(e);
+        if (!link_spools || i < 0 || i >= link_spool_count) return;
+        copyFilamentKey(s_copy_fil, link_spools[i]);
+        link_nav_pending = LNAV_COPY_FIL_ROW;
+      }, LV_EVENT_CLICKED, (void*)(intptr_t)rep[f]);
+    }
+  }
+  if (data) free(data);
+  if (n == 0) {
+    lv_obj_t* empty = lv_label_create(scr_link_mat);
+    lv_label_set_text(empty, T(STR_NO_SPOOLS));
+    lv_obj_set_style_text_color(empty, lv_color_hex(UI_COL_WARN), 0);
+    lv_obj_align(empty, LV_ALIGN_CENTER, 0, 20);
+  } else if (rows.cut_at >= 0) {
+    addListMoreInfoText(list, "...");
+  }
 }
 
 void showVendorList() {
   crumbSet("vendor list build");
   logSD("SHOW: VendorList");
+  s_copy_fil_selected = false;
+  s_copy_fil_flow = false;
   releaseScreen(&scr_link_vendor);
 
   scr_link_vendor = buildLinkOverlay();
@@ -3542,12 +3888,23 @@ void showVendorList() {
   logLvMem("vendorlist/pre", 0);
 
   // Dedupliziere Vendors
-  static char seen_vendors[LINK_GROUP_MAX][32] = {};
-  static int  vendor_counts[LINK_GROUP_MAX]    = {};
-  static int  seen_v               = 0;
+  struct VendorEntry { char name[32]; int count; };
+  static VendorEntry small_vendors[LINK_GROUP_MAX];
+  static VendorEntry* catalog_vendors = nullptr;
+  static VendorEntry* vendors = small_vendors;
+  static int vendor_capacity = LINK_GROUP_MAX;
+  static int seen_v = 0;
+  // The previous vendor screen was released above, with its callbacks.
+  if (catalog_vendors) { free(catalog_vendors); catalog_vendors = nullptr; }
+  vendors = small_vendors;
+  vendor_capacity = LINK_GROUP_MAX;
+  if (s_catalog_display && link_spool_count > LINK_GROUP_MAX) {
+    int cap = link_spool_count < 600 ? link_spool_count : 600;
+    catalog_vendors = (VendorEntry*)heap_caps_calloc(cap, sizeof(VendorEntry), MALLOC_CAP_SPIRAM);
+    if (catalog_vendors) { vendors = catalog_vendors; vendor_capacity = cap; }
+  }
+  memset(vendors, 0, sizeof(VendorEntry) * vendor_capacity);
   seen_v = 0;
-  memset(seen_vendors, 0, sizeof(seen_vendors));
-  memset(vendor_counts, 0, sizeof(vendor_counts));
 
   bool vendor_limit_hit = false;
   for (int i = 0; i < link_spool_count; i++) {
@@ -3556,12 +3913,12 @@ void showVendorList() {
     const char* vn = s.vendor[0] ? s.vendor : T(STR_STATUS_UNKNOWN);
     bool found = false;
     for (int j = 0; j < seen_v; j++) {
-      if (strcasecmp(seen_vendors[j], vn) == 0) { vendor_counts[j]++; found = true; break; }
+      if (strcasecmp(vendors[j].name, vn) == 0) { vendors[j].count++; found = true; break; }
     }
     if (!found) {
-      if (seen_v >= LINK_GROUP_MAX) { vendor_limit_hit = true; continue; }
-      utf8Cut(vn, 31, seen_vendors[seen_v], sizeof(seen_vendors[seen_v]));
-      vendor_counts[seen_v] = 1;
+      if (seen_v >= vendor_capacity) { vendor_limit_hit = true; continue; }
+      utf8Cut(vn, 31, vendors[seen_v].name, sizeof(vendors[seen_v].name));
+      vendors[seen_v].count = 1;
       seen_v++;
     }
   }
@@ -3575,18 +3932,18 @@ void showVendorList() {
     lv_obj_t *row = listRowCreate(list, LR_FRAME_SPOOL, 452, 50);
     if (!row) { logSDf("VendorList: no room for a row, list cut at %d", v); break; }
 
-    lv_obj_t *lbl_vnd = listRowLabel(row, LR_TEXT_MAKER, seen_vendors[v]);
+    lv_obj_t *lbl_vnd = listRowLabel(row, LR_TEXT_MAKER, vendors[v].name);
     lv_obj_align(lbl_vnd, LV_ALIGN_LEFT_MID, 16, 0);
     labelDotLine(lbl_vnd, 320);
 
-    char cnt_buf[12]; snprintf(cnt_buf, sizeof(cnt_buf), "%d x", vendor_counts[v]);
+    char cnt_buf[12]; snprintf(cnt_buf, sizeof(cnt_buf), "%d x", vendors[v].count);
     lv_obj_t *lbl_cnt = listRowLabel(row, LR_TEXT_COUNT, cnt_buf);
     lv_obj_align(lbl_cnt, LV_ALIGN_RIGHT_MID, -16, 0);
 
     lv_obj_add_event_cb(row, [](lv_event_t *e) {
       int idx = (intptr_t)lv_event_get_user_data(e);
-      if (idx < 0 || idx >= LINK_GROUP_MAX) return;
-      strncpy(link_nav_vendor, seen_vendors[idx], sizeof(link_nav_vendor) - 1);
+      if (idx < 0 || idx >= seen_v) return;
+      strncpy(link_nav_vendor, vendors[idx].name, sizeof(link_nav_vendor) - 1);
       link_nav_vendor[sizeof(link_nav_vendor) - 1] = '\0';
       link_nav_pending = LNAV_VENDOR_ROW;
     }, LV_EVENT_CLICKED, (void*)(intptr_t)v);
@@ -3630,6 +3987,10 @@ void flowCloseButton(lv_obj_t* parent, lv_event_cb_t cb) {
 }
 
 void showLinkEntryPopup(bool is_bambu) {
+  if (s_link_from_copy_menu) {
+    releaseScreen(&scr_copy_entry);
+    s_link_from_copy_menu = false;
+  }
   logSDf("SHOW: LinkEntryPopup bambu=%d", (int)is_bambu);
   snprintf(s_link_uid_hold, sizeof(s_link_uid_hold), "%s", is_bambu ? "" : link_tag_uid);
   link_selected_material[0] = 0;  // reset material selection for each new flow
@@ -3761,6 +4122,8 @@ void hideSpoolFlowOverlays() {
 }
 
 void deleteSpoolFlowOverlays() {
+  s_link_from_copy_menu = false;
+  s_link_conflict_approved = false;
   closeTagCreatePopup();
   closeUnknownSpoolPopup();
   dbPickClose();
@@ -3889,9 +4252,16 @@ void handleSpoolFlowDeferredActions() {
       strncpy(vendor, link_selected_vendor, sizeof(vendor) - 1);
       vendor[sizeof(vendor) - 1] = '\0';
       switch (nav) {
+        case LNAV_COPY_FIL_ROW:
+          releaseScreen(&scr_link_mat);
+          s_copy_fil_selected = true;
+          showFilteredSpoolList(vendor, "", "");
+          break;
         case LNAV_SPOOLS_BACK:
           if (scr_link_spools) { lv_obj_del(scr_link_spools); scr_link_spools = nullptr; }
-          if (link_flow_is_bambu) {
+          if (s_copy_fil_flow && copy_flow_via_list) {
+            showCopyFilamentGroups(vendor);
+          } else if (link_flow_is_bambu) {
             if (scr_link_entry) lv_obj_clear_flag(scr_link_entry, LV_OBJ_FLAG_HIDDEN);
           } else if (link_stage3_shown) {
             // NTAG: back to stage 3 if it was really shown, else to stage 2
@@ -3919,6 +4289,7 @@ void handleSpoolFlowDeferredActions() {
         case LNAV_VENDOR_ROW:
           if (scr_link_vendor) { lv_obj_del(scr_link_vendor); scr_link_vendor = nullptr; }
           if (copy_by_filament) showFilamentList(link_nav_vendor);
+          else if (copy_flow_via_list) showCopyFilamentGroups(link_nav_vendor);
           else                  showMaterialList(link_nav_vendor);
           break;
         case LNAV_FIL_BACK:

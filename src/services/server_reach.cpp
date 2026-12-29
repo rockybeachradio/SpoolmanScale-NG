@@ -9,6 +9,8 @@
 #include "hardware/sound.h"
 #include "services/backend_api.h"
 #include "services/server_refusal.h"
+#include "services/backend_guard_rules.h"
+#include "app/backend_switch.h"
 
 static bool s_popup_pending        = false;
 // The placement lookup's one popup per outage has been used up.
@@ -44,16 +46,31 @@ bool serverReachIsNetworkFailure(int code) {
   }
 }
 
+static BackendOutage s_outage;
+static uint32_t s_outage_gen = 0;
+
+bool serverReachHeartbeat(int code, bool ok) {
+  if (s_outage_gen != backendGeneration()) {
+    s_outage_gen = backendGeneration();
+    s_outage = BackendOutage{};
+  }
+  const bool down = s_outage.note(millis(), ok);
+  if (down && sm_reachable) {
+    logSDf("Server: unreachable (HTTP %d) after %u consecutive failed checks", code, (unsigned)s_outage.failures);
+    sm_reachable = false;
+  }
+  return down;
+}
+
 int serverReachNote(int code, bool user_action) {
   serverRefusalNote(code, user_action);
   if (!serverReachIsNetworkFailure(code)) return code;
 
+  // Individual requests, including locally postponed ones, do not change the
+  // connection status. The periodic checks decide after repeated failures.
   if (sm_reachable) {
-    // Said once per outage, not per request: a flow that tries three times
-    // would otherwise log three lines for one fact.
-    logSDf("Server: unreachable (HTTP %d), marked down until it answers", code);
-    sm_reachable = false;
-    announceLost(user_action);
+    if (user_action) s_popup_pending = true;
+    return code;
   }
   if (!user_action) {
     if (s_placement_popup_used) return code;

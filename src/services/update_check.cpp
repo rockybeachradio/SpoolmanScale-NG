@@ -113,7 +113,7 @@ static void runUpdateCheck() {
   }
   WiFiClientSecure client;
   githubTrust(client);
-  HTTPClient http;
+  BackendHttp http;
 
   if (!http.begin(client, VERSION_URL)) {
     s_result = RES_FAIL_BEGIN;

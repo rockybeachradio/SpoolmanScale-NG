@@ -226,9 +226,11 @@ void webJobTake() {
   s_state = WJS_IDLE;
 }
 
+#include "services/filament_catalog.h"
 void scaleWebCacheTick();
 void webJobsTick() {
   scaleWebCacheTick();
+  filamentCatalogTick();
   tagSpoolsWebCache().expire();
   ghNotesWebCache().expire();
   if (s_state == WJS_DONE && millis() - s_done_ms > WEB_JOB_KEEP_MS) {

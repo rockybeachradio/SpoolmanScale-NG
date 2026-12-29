@@ -114,11 +114,21 @@ static void closeLocationPicker();
 // The unlink confirmation. A local of the button's callback until now, so no
 // navigation could take it down.
 static lv_obj_t *s_unlink_popup = nullptr;
+static int s_unlink_asked_id = 0;
+static char s_unlink_asked_tag[36] = "";
+static const char* unlinkReaderTag() {
+  return g_tag.tray_uuid[0] ? g_tag.tray_uuid : g_tag.uid_str;
+}
 
 void closeMoreInfoPopups() { releaseScreen(&s_unlink_popup); }
 
 static void unlinkConfirmCb(lv_event_t *e) {
   lv_obj_t *btn = lv_event_get_target(e);
+  if (sm_id != s_unlink_asked_id || strcmp(unlinkReaderTag(), s_unlink_asked_tag) != 0) {
+    logSD("Unlink: spool or tag changed - cancelled");
+    releaseScreen(&s_unlink_popup);
+    return;
+  }
   unlink_all      = (bool)(intptr_t)lv_obj_get_user_data(btn);
   unlink_spool_id = sm_id;
   unlink_erase_now = false;
@@ -1205,6 +1215,8 @@ void buildMoreInfoScreen() {
       releaseScreen(&s_unlink_popup);
       lv_obj_t *pop = lv_obj_create(lv_scr_act());
       s_unlink_popup = pop;
+      s_unlink_asked_id = sm_id;
+      snprintf(s_unlink_asked_tag, sizeof(s_unlink_asked_tag), "%s", unlinkReaderTag());
       lv_obj_set_size(pop, 480, 320);
       lv_obj_set_pos(pop, 0, 0);
       lv_obj_set_style_bg_color(pop, lv_color_hex(UI_COL_SCRIM), 0);
@@ -1239,7 +1251,7 @@ void buildMoreInfoScreen() {
       }
 
       lv_obj_t *box2 = lv_obj_create(pop);
-      lv_obj_set_size(box2, 420, cu_multi ? 262 : 210);
+      lv_obj_set_size(box2, 440, cu_multi ? 300 : 250);
       lv_obj_align(box2, LV_ALIGN_CENTER, 0, 0);
       lv_obj_set_style_bg_color(box2, lv_color_hex(UI_COL_DANGER_ROW), 0);
       lv_obj_set_style_border_color(box2, lv_color_hex(UI_COL_BAD_BG_PRESSED), 0);
@@ -1253,13 +1265,37 @@ void buildMoreInfoScreen() {
       lv_label_set_text(lbl_t, buf_t);
       lv_obj_set_style_text_color(lbl_t, lv_color_hex(UI_COL_BAD_TEXT), 0);
       lv_obj_set_style_text_font(lbl_t, &lv_font_montserrat_ext_18, 0);
-      lv_obj_align(lbl_t, LV_ALIGN_TOP_MID, 0, 16);
+      lv_obj_align(lbl_t, LV_ALIGN_TOP_MID, 0, 10);
 
-      lv_obj_t *lbl_m = lv_label_create(box2);
-      char buf_m[288];
-      if (cu_multi) copyT(buf_m, sizeof(buf_m), STR_UNLINK_MULTI_MSG);
-      else          backendText(T(STR_UNLINK_MSG), buf_m, sizeof(buf_m));
-      buf_m[sizeof(buf_m) - 1] = '\0';
+      lv_obj_t *text_area = lv_obj_create(box2);
+      lv_obj_set_size(text_area, 412, cu_multi ? 144 : 150);
+      lv_obj_set_pos(text_area, 12, 40);
+      lv_obj_set_style_bg_opa(text_area, LV_OPA_TRANSP, 0);
+      lv_obj_set_style_border_width(text_area, 0, 0);
+      lv_obj_set_style_pad_all(text_area, 0, 0);
+      lv_obj_t *lbl_m = lv_label_create(text_area);
+      char detail[288];
+      if (cu_multi) copyT(detail, sizeof(detail), STR_UNLINK_MULTI_MSG);
+      else          backendText(T(STR_UNLINK_MSG), detail, sizeof(detail));
+      detail[sizeof(detail) - 1] = '\0';
+      char uid[80] = "";
+      if (s_unlink_asked_tag[0]) {
+        snprintf(uid, sizeof(uid), "%s", s_unlink_asked_tag);
+      } else {
+        for (uint8_t i = 0; i < TAG_FIELD_COUNT; ++i) {
+          if (sm_tag_values[i][0]) {
+            snprintf(uid, sizeof(uid), "%.76s", sm_tag_values[i]);
+            break;
+          }
+        }
+      }
+      if (!uid[0]) {
+        snprintf(uid, sizeof(uid), "%s", g_lang == LANG_DE ? "kein Tag auf dem Lesegerät" :
+                 g_lang == LANG_FR ? "aucune étiquette sur le lecteur" : "no tag on the reader");
+      }
+      char buf_m[640];
+      snprintf(buf_m, sizeof(buf_m), "#%d %s%s%s\nUID: %s\n%s", sm_id, sm_vendor_g,
+               sm_vendor_g[0] && sm_filament_name[0] ? " " : "", sm_filament_name, uid, detail);
       if (cu_src[0]) {
         const size_t used = strlen(buf_m);
         char line[128];
@@ -1271,13 +1307,12 @@ void buildMoreInfoScreen() {
       lv_obj_set_style_text_font(lbl_m, &lv_font_montserrat_ext_14, 0);
       lv_obj_set_style_text_align(lbl_m, LV_TEXT_ALIGN_CENTER, 0);
       lv_label_set_long_mode(lbl_m, LV_LABEL_LONG_WRAP);
-      lv_obj_set_width(lbl_m, 380);
-      lv_obj_align(lbl_m, LV_ALIGN_TOP_MID, 0, 48);
+      lv_obj_set_width(lbl_m, 400);
 
       // Cancel (links)
       lv_obj_t *btn_no = lv_btn_create(box2);
-      lv_obj_set_size(btn_no, cu_multi ? 396 : 170, 44);
-      lv_obj_set_pos(btn_no, 12, cu_multi ? 204 : 154);
+      lv_obj_set_size(btn_no, cu_multi ? 412 : 170, 44);
+      lv_obj_set_pos(btn_no, 12, cu_multi ? 240 : 196);
       lv_obj_set_style_radius(btn_no, 8, 0);
       lv_obj_set_style_shadow_width(btn_no, 0, 0);
       lv_obj_add_event_cb(btn_no, [](lv_event_t *e) {
@@ -1292,8 +1327,8 @@ void buildMoreInfoScreen() {
 
       // Confirm unlink (rechts, rot)
       lv_obj_t *btn_yes = lv_btn_create(box2);
-      lv_obj_set_size(btn_yes, cu_multi ? 196 : 220, 44);
-      lv_obj_set_pos(btn_yes, cu_multi ? 12 : 190, cu_multi ? 150 : 154);
+      lv_obj_set_size(btn_yes, cu_multi ? 202 : 232, 44);
+      lv_obj_set_pos(btn_yes, cu_multi ? 12 : 192, cu_multi ? 190 : 196);
       lv_obj_set_style_radius(btn_yes, 8, 0);
       // user_data carries whether this button means "all" or "only this one",
       // so both share the handler below.
@@ -1309,8 +1344,8 @@ void buildMoreInfoScreen() {
 
       if (cu_multi) {
         lv_obj_t *btn_all = lv_btn_create(box2);
-        lv_obj_set_size(btn_all, 196, 44);
-        lv_obj_set_pos(btn_all, 212, 150);
+        lv_obj_set_size(btn_all, 202, 44);
+        lv_obj_set_pos(btn_all, 222, 190);
         lv_obj_set_style_radius(btn_all, 8, 0);
         lv_obj_set_user_data(btn_all, (void *)(intptr_t)1);
         lv_obj_add_event_cb(btn_all, unlinkConfirmCb, LV_EVENT_CLICKED, NULL);

@@ -13,6 +13,7 @@
 #include "backend.h"
 #include "backend_api.h"
 #include "text_util.h"
+#include "services/backend_guard_rules.h"
 
 // The task, on the terms of the backend job (backend_job.cpp): core 0, below
 // the loop, its stack from the heap and a floor checked before it is taken.
@@ -238,6 +239,93 @@ static int byEntryName(const void* a, const void* b) {
 
 // ---- the task ---------------------------------------------------------
 
+// Negative results are recorded by the worker before it marks the job done.
+// The display loop collects every finished job, so a cache only in the web
+// handler missed failures the display had already collected.
+struct FdbNegative {
+  uint32_t key = 0;
+  uint32_t at = 0;
+  uint32_t wait = 0;
+  uint32_t gen = 0;
+  int code = 0;
+  uint8_t failures = 0;
+  bool used = false;
+};
+static FdbNegative s_negative[12];
+static char s_negative_base[96] = "";
+static volatile bool s_was_inactive = false;
+
+static uint32_t fdbKey(FdbJob job, const char* maker, const char* material) {
+  uint32_t h = 2166136261U ^ (uint32_t)job;
+  auto add = [&](const char* p) {
+    for (; p && *p; ++p) {
+      unsigned char c = (unsigned char)*p;
+      if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+      h = (h ^ c) * 16777619U;
+    }
+    h = (h ^ 0xFFU) * 16777619U;
+  };
+  if (job != FDB_JOB_INDEX) add(maker);
+  if (job == FDB_JOB_ENTRIES) add(material);
+  return h;
+}
+
+static bool negativeActive(const FdbNegative& n, uint32_t now) {
+  return n.used && n.gen == backendGeneration() && baseCurrent(s_negative_base) &&
+         n.wait && (uint32_t)(now - n.at) < n.wait;
+}
+
+int fdbCachedFailure(FdbJob job, const char* maker, const char* material) {
+  if (s_state == FDB_RUNNING) return 0;
+  const uint32_t now = millis();
+  const uint32_t index = fdbKey(FDB_JOB_INDEX, nullptr, nullptr);
+  const uint32_t key = fdbKey(job, maker, material);
+  for (const auto& n : s_negative) {
+    if (!negativeActive(n, now)) continue;
+    if (n.key == key) return n.code;
+    if (job != FDB_JOB_INDEX && n.key == index && (n.code == 404 || n.code == 405))
+      return n.code;
+  }
+  return 0;
+}
+
+static void recordFdbResult() {
+  const uint32_t now = millis();
+  if (strcmp(s_negative_base, s_base) != 0) {
+    for (auto& n : s_negative) n = FdbNegative{};
+    snprintf(s_negative_base, sizeof(s_negative_base), "%s", s_base);
+  }
+  const uint32_t key = fdbKey(s_job, s_maker, s_material);
+  FdbNegative* slot = nullptr;
+  for (auto& n : s_negative)
+    if (n.used && n.key == key && n.gen == s_gen) { slot = &n; break; }
+  if (s_code == 200) {
+    if (slot) *slot = FdbNegative{};
+    if (s_job == FDB_JOB_INDEX) s_was_inactive = false;
+    return;
+  }
+  const uint32_t index = fdbKey(FDB_JOB_INDEX, nullptr, nullptr);
+  if (!slot) {
+    for (auto& n : s_negative) if (!n.used || n.gen != s_gen) { slot = &n; break; }
+  }
+  if (!slot) {
+    slot = &s_negative[0];
+    for (auto& n : s_negative)
+      if (n.key != index && (slot->key == index || (uint32_t)(now-n.at) > (uint32_t)(now-slot->at)))
+        slot = &n;
+  }
+  if (!slot->used || slot->key != key || slot->gen != s_gen) *slot = FdbNegative{};
+  slot->used = true;
+  slot->key = key;
+  slot->gen = s_gen;
+  slot->at = now;
+  slot->code = s_code ? s_code : -1;
+  if (slot->failures < 255) slot->failures++;
+  if (s_code == 404 || s_code == 405) slot->wait = 10UL * 60UL * 1000UL;
+  else slot->wait = backendBackoffMs(15000U, slot->failures, 10UL * 60UL * 1000UL);
+  if (s_job == FDB_JOB_INDEX) s_was_inactive = s_code == 404 || s_code == 405;
+}
+
 static void runJob() {
   if (s_job == FDB_JOB_INDEX) {
     s_code = backendFdbLoadIndex(s_base);
@@ -262,6 +350,7 @@ static void fdbTask(void* arg) {
          jobName(s_job), (unsigned long)(millis() - t0), s_code,
          (unsigned)s_bytes, s_maker_n, s_pair_n, s_entry_n,
          (unsigned)uxTaskGetStackHighWaterMark(NULL));
+  recordFdbResult();
   __sync_synchronize();   // the results before the state, see backend_job.cpp
   s_state = FDB_DONE;
   vTaskDelete(NULL);
@@ -293,6 +382,7 @@ static bool startTask(FdbJob job) {
 
 bool fdbStartIndex() {
   if (s_state != FDB_IDLE) return false;
+  if (fdbCachedFailure(FDB_JOB_INDEX)) return false;
   freeIndex();
   s_makers = psramArray(s_makers, FDB_MAKERS_MAX);
   s_pairs  = psramArray(s_pairs, FDB_PAIRS_MAX);
@@ -302,6 +392,7 @@ bool fdbStartIndex() {
 
 bool fdbStartEntries(const char* maker, const char* material) {
   if (s_state != FDB_IDLE || !maker || !material) return false;
+  if (fdbCachedFailure(FDB_JOB_ENTRIES, maker, material)) return false;
   freeEntries();
   s_entries = psramArray(s_entries, FDB_ENTRIES_MAX);
   if (!s_entries) { logSD("Filament DB: no memory for the list"); return false; }
@@ -321,6 +412,7 @@ static void dropLoadedPairs() {
 
 bool fdbStartPairs(const char* maker) {
   if (s_state != FDB_IDLE || !maker || !s_index_ok) return false;
+  if (fdbCachedFailure(FDB_JOB_PAIRS, maker)) return false;
   if (s_pair_n > FDB_PAIRS_MAX - FDB_PAIRS_ROOM) dropLoadedPairs();
   snprintf(s_maker, sizeof(s_maker), "%s", maker);
   return startTask(FDB_JOB_PAIRS);
@@ -331,6 +423,13 @@ FdbJob   fdbJob()   { return s_job; }
 size_t   fdbBytes() { return s_bytes; }
 int      fdbResultCode() { return s_code; }
 bool     fdbResultCurrent() { return s_gen == backendGeneration() && baseCurrent(s_base); }
+
+bool fdbInactive() {
+  if (s_state == FDB_RUNNING) return s_was_inactive;
+  const int code = fdbCachedFailure(FDB_JOB_INDEX);
+  s_was_inactive = code == 404 || code == 405;
+  return s_was_inactive;
+}
 
 bool fdbOffered() {
   // Never hidden after a failed load: a tile that vanishes after one 404 left
