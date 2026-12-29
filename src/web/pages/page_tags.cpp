@@ -4,6 +4,7 @@
 //
 // The two swatches show what is on the tag and what would replace it, both
 // produced by the same formatter so they compare character for character.
+#include "web/web_list_cache.h"
 #include "web/web_pages.h"
 
 #include <Arduino.h>
@@ -770,12 +771,20 @@ static void routes(WebServer &srv) {
     // used to be fetched inside this handler, holding the loop task for
     // that long; it runs on the web worker now and the page asks again
     // until the answer is ready - 202 says "not yet".
+    tagSpoolsWebCache().expire();
+    if (tagSpoolsWebCache().data &&
+        !(webJobState() == WJS_DONE && webJobKind() == WJ_SPOOLS)) {
+      srv.send(200, "application/json", tagSpoolsWebCache().data);
+      return;
+    }
     if (webJobState() == WJS_DONE && webJobKind() == WJ_SPOOLS) {
       const WebJobResult& r = webJobResult();
       if (!r.ok) {
-        srv.send(200, "application/json",
-                 String("{\"error\":\"backend HTTP ") + r.code + "\"}");
+        const String error = String("{\"error\":\"backend HTTP ") + r.code + "\"}";
+        tagSpoolsWebCache().store(error.c_str(), false, 15000U);
+        srv.send(200, "application/json", error);
       } else {
+        tagSpoolsWebCache().store(r.body.c_str(), true, 15000U);
         srv.send(200, "application/json", r.body);
       }
       webJobTake();

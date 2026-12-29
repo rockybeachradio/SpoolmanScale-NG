@@ -1,3 +1,4 @@
+#include "services/backend_http.h"
 #include "bambu_catalog.h"
 
 #include <Arduino.h>
@@ -409,6 +410,10 @@ uint32_t bambuCatalogTakeChecked() {
 BambuCatalogOutcome bambuCatalogDownload(bool conditional, char* err, size_t err_len,
                                          int* count) {
   if (count) *count = 0;
+  if (!backendExternalRequestReady()) {
+    if (err && err_len) snprintf(err, err_len, "postponed, low memory or too many requests");
+    return BCO_FAILED;
+  }
   WiFiClientSecure client;
   githubTrust(client);
   HTTPClient http;

@@ -1,5 +1,7 @@
 // Firmware upload. Used to live at "/", which meant browsing the device
 // address dropped the visitor straight into a file picker.
+#include "web/web_list_cache.h"
+#include "services/backend_guard_rules.h"
 #include "web/web_pages.h"
 
 #include <Arduino.h>
@@ -61,6 +63,10 @@ static bool          s_check_pre = false; // the channel it was for
 static bool          s_check_new = false;
 static bool          s_check_old = false;  // found something below the running build
 static char          s_check_pub[24] = "";  // when that release was published
+static uint8_t       s_check_failures = 0;
+static unsigned long s_check_failed_ms = 0;
+static bool          s_check_failed_pre = false;
+static char          s_check_error[96] = "";
 static bool          s_check_big = false;   // newer, but larger than this device's slot
 
 // How far the GitHub download has got. Read by /api/ota/progress, which is the
@@ -256,30 +262,15 @@ static String body() {
   h += T(STR_OTA_GITHUB);
   h += F("</h2><div class='rows'>"
          "<div class='row'><span class='k'>");
-  h += (g_lang == LANG_DE ? "Auto-Update" : g_lang == LANG_FR ? "Mise à jour auto" : "Auto Update");
+  h += (g_lang == LANG_DE ? "Automatisch nach Updates suchen" : g_lang == LANG_FR ? "Recherche automatique des mises à jour" : "Auto-check for new updates");
   h += F("</span><span class='v'><label class='check' style='margin:0'>"
-         "<span class='switch'><input id='ghauto' type='checkbox'");
-  if (g_upd_auto_install) h += F(" checked");
+         "<span class='switch'><input id='ghchk' type='checkbox'");
+  if (g_upd_autocheck) h += F(" checked");
   h += F("><i></i></span></label></span></div>"
-         "<div class='row'><span class='k'>");
-  // On and off, so a switch, as on the device (GitHub Update > Pre-release).
-  h += T(STR_GH_OTA_PRERELEASE);
-  h += F("</span><span class='v'><label class='check' style='margin:0'>"
-         "<span class='switch'><input id='ghch' type='checkbox'");
-  if (gh_prerelease) h += F(" checked");
-  h += F("><i></i></span></label></span></div>"
-         "<div class='row'><span class='k'>");
-  h += T(STR_W_FW_LATEST);
-  h += F("</span><span class='v mono' id='ghlt'>");
-  h += (gh_latest_version[0] ? gh_latest_version : "-");
-  h += F("</span></div>"
-         "<div class='row'><span class='k'>");
-  h += T(STR_W_FW_RELEASED);
-  h += F("</span><span class='v' id='ghrel'>-</span></div>"
-         "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'>"
-         "<span class='k'>");
-  h += (g_lang == LANG_DE ? "Update-Zeitplan" : g_lang == LANG_FR ? "Planification" : "Update schedule");
-  h += F("</span><div style='display:flex;flex-wrap:wrap;gap:6px;align-items:center'>");
+         "<div class='row' id='gh-sched' style='flex-direction:column;align-items:stretch;gap:8px'>");
+  h += F("<span class='k'>");
+  h += (g_lang == LANG_DE ? "Update-Prüfung" : g_lang == LANG_FR ? "Vérification des mises à jour" : "Update check");
+  h += F("</span><div id='gh-sched-ctl' style='display:flex;flex-wrap:wrap;gap:6px;align-items:center'>");
   static const char *const DAYS_EN[7] = {"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
   static const char *const DAYS_DE[7] = {"Mo","Di","Mi","Do","Fr","Sa","So"};
   static const char *const DAYS_FR[7] = {"Lun","Mar","Mer","Jeu","Ven","Sam","Dim"};
@@ -299,7 +290,28 @@ static String body() {
   h += F("<input type='time' id='ghtime' value='");
   h += tbuf;
   h += F("' style='width:auto;min-width:110px;margin-left:auto'></div>"
-         "<span class='msg' id='ghsmsg'></span></div></div>"
+         "<span class='msg' id='ghsmsg'></span></div>"
+         "<div class='row' id='gh-autoinst'><span class='k'>");
+  h += (g_lang == LANG_DE ? "Auto-Update" : g_lang == LANG_FR ? "Mise à jour auto" : "Auto Update");
+  h += F("</span><span class='v'><label class='check' style='margin:0'>"
+         "<span class='switch'><input id='ghauto' type='checkbox'");
+  if (g_upd_auto_install) h += F(" checked");
+  h += F("><i></i></span></label></span></div>"
+         "<div class='row'><span class='k'>");
+  // On and off, so a switch, as on the device (GitHub Update > Pre-release).
+  h += T(STR_GH_OTA_PRERELEASE);
+  h += F("</span><span class='v'><label class='check' style='margin:0'>"
+         "<span class='switch'><input id='ghch' type='checkbox'");
+  if (gh_prerelease) h += F(" checked");
+  h += F("><i></i></span></label></span></div>"
+         "<div class='row'><span class='k'>");
+  h += T(STR_W_FW_LATEST);
+  h += F("</span><span class='v mono' id='ghlt'>");
+  h += (gh_latest_version[0] ? gh_latest_version : "-");
+  h += F("</span></div>"
+         "<div class='row'><span class='k'>");
+  h += T(STR_W_FW_RELEASED);
+  h += F("</span><span class='v' id='ghrel'>-</span></div></div>"
          "<div class='inrow'><button class='quiet' id='ghck' onclick='ghCheck()' data-ic='re'>");
   h += T(STR_W_FW_CHECK);
   // A check that already found something - the daily background one included
@@ -318,7 +330,7 @@ static String body() {
   h += T(STR_W_FW_GH_HINT);
   h += F("</p></div></div>");
 
-  h += F("<style>.ghd[aria-pressed=true]{background:var(--btn);color:var(--accent);border-color:var(--accent)}.notes{display:none;max-height:340px;overflow:auto;"
+  h += F("<style>.ghd,.ghd.quiet{background:var(--surface-2,var(--quiet));color:var(--ink);border:1px solid var(--line)}.ghd[aria-pressed=false]{background:var(--surface-2,var(--quiet));color:var(--ink);border-color:var(--line)}.ghd[aria-pressed=true]{background:var(--accent);color:#061018;border-color:var(--accent);font-weight:700}.ghd[aria-pressed=true]::before{content:'\\2713\\00a0'}:root[data-theme=light] .ghd[aria-pressed=true],:root[data-theme=spoolman_light] .ghd[aria-pressed=true],:root[data-theme=filaman_light] .ghd[aria-pressed=true],:root[data-theme=bambuddy_light] .ghd[aria-pressed=true],:root[data-theme=spooly_light] .ghd[aria-pressed=true]{color:#fff}:root[data-theme=light] .ghd[aria-pressed=true]{color:#000}.notes{display:none;max-height:340px;overflow:auto;"
          "background:var(--ground);border:1px solid var(--line);border-radius:8px;"
          "padding:12px 14px;margin-top:12px;font-size:12.5px;line-height:1.6;"
          "white-space:pre-wrap;word-break:break-word;color:var(--ink-2)}</style>");
@@ -592,7 +604,13 @@ static String body() {
          "ghSay(G.fail,true);});}"
          "document.getElementById('ghch').addEventListener('change',()=>ghCheck(false));"
          "fwInit();"
-         "function saveOtaSched(){let days=0;document.querySelectorAll('.ghd').forEach(b=>{if(b.getAttribute('aria-pressed')==='true')days|=(1<<(+b.dataset.bit));});const tv=(document.getElementById('ghtime')||{}).value||'03:00';const p=tv.split(':');const tm=(+p[0]||0)*60+(+p[1]||0);const ai=!!(document.getElementById('ghauto')&&document.getElementById('ghauto').checked);post('/api/ota/schedule',JSON.stringify({autoInstall:ai,days:days,timeMin:tm})).then(r=>{flash('ghsmsg',r.ok?WS.ok:WS.err,!r.ok,2500);});}if(document.getElementById('ghauto'))document.getElementById('ghauto').addEventListener('change',saveOtaSched);if(document.getElementById('ghtime'))document.getElementById('ghtime').addEventListener('change',saveOtaSched);document.querySelectorAll('.ghd').forEach(b=>{b.addEventListener('click',()=>{b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')==='true'?'false':'true');saveOtaSched();});});</script>");
+         "const SCHED_NEED_DAY='");
+  h += (g_lang == LANG_DE ? "Mindestens einen Tag auswählen" : g_lang == LANG_FR ? "Sélectionnez au moins un jour" : "Select at least one day");
+  h += F("';"
+         "function schedDays(){let days=0;document.querySelectorAll('.ghd').forEach(b=>{if(b.getAttribute('aria-pressed')==='true')days|=(1<<(+b.dataset.bit));});return days;}"
+         "function syncSchedUi(){const on=!!(document.getElementById('ghchk')&&document.getElementById('ghchk').checked);const ctl=document.getElementById('gh-sched-ctl');const row=document.getElementById('gh-sched');const ai=document.getElementById('gh-autoinst');[ctl,row].forEach(el=>{if(!el)return;el.style.opacity=on?'1':'.45';el.style.pointerEvents=on?'':'none';});document.querySelectorAll('.ghd').forEach(b=>{b.disabled=!on;});const t=document.getElementById('ghtime');if(t)t.disabled=!on;if(ai){ai.style.opacity=on?'1':'.45';}const ac=document.getElementById('ghauto');if(ac)ac.disabled=!on;}"
+         "function saveOtaSched(){const ac=!!(document.getElementById('ghchk')&&document.getElementById('ghchk').checked);const days=schedDays();if(ac&&days===0){flash('ghsmsg',SCHED_NEED_DAY,true,3500);return;}const tv=(document.getElementById('ghtime')||{}).value||'03:00';const p=tv.split(':');const tm=(+p[0]||0)*60+(+p[1]||0);const ai=!!(document.getElementById('ghauto')&&document.getElementById('ghauto').checked);post('/api/ota/schedule',JSON.stringify({autoCheck:ac,autoInstall:ai,days:days,timeMin:tm})).then(r=>{if(!r.ok)flash('ghsmsg',(r.d&&r.d.error)||WS.err,true,3500);else{const m=document.getElementById('ghsmsg');if(m)m.textContent='';}syncSchedUi();});}"
+         "syncSchedUi();if(document.getElementById('ghchk'))document.getElementById('ghchk').addEventListener('change',()=>{syncSchedUi();saveOtaSched();});if(document.getElementById('ghauto'))document.getElementById('ghauto').addEventListener('change',saveOtaSched);if(document.getElementById('ghtime'))document.getElementById('ghtime').addEventListener('change',saveOtaSched);document.querySelectorAll('.ghd').forEach(b=>{b.addEventListener('click',()=>{const was=b.getAttribute('aria-pressed')==='true';b.setAttribute('aria-pressed',was?'false':'true');const ac=!!(document.getElementById('ghchk')&&document.getElementById('ghchk').checked);if(ac&&schedDays()===0){b.setAttribute('aria-pressed','true');flash('ghsmsg',SCHED_NEED_DAY,true,3500);return;}saveOtaSched();});});</script>");
   return h;
 }
 
@@ -650,9 +668,21 @@ static void routes(WebServer &srv) {
 
     // The page checked itself rather than being asked to. An answer from the
     // same channel, taken minutes ago, is the same answer.
-    if (srv.arg("auto") == "1" && s_check_ms != 0 &&
+    // A failed check is remembered as well: automatic checks wait 1, 2, 3
+    // minutes... up to 10; the button may try again after a few seconds.
+    if (s_check_failures && s_check_failed_pre == gh_prerelease) {
+      const unsigned long wait = srv.arg("auto") == "1"
+          ? backendBackoffMs(60000U, s_check_failures, 600000U) : 10000UL;
+      if (millis() - s_check_failed_ms < wait) {
+        srv.send(200, "application/json",
+                 "{\"ok\":false,\"error\":\"" + jsonEsc(s_check_error) + "\"}");
+        return;
+      }
+    }
+    const unsigned long cache_ms = srv.arg("auto") == "1" ? OTA_CHECK_CACHE_MS : 10000UL;
+    if (s_check_ms != 0 &&
         s_check_pre == gh_prerelease && gh_latest_version[0] &&
-        millis() - s_check_ms < OTA_CHECK_CACHE_MS) {
+        millis() - s_check_ms < cache_ms && !s_check_failures) {
       srv.send(200, "application/json",
                "{\"ok\":true,\"cached\":true,\"tag\":\"" + jsonEsc(gh_latest_version) +
                "\",\"installed\":\"" + jsonEsc(FW_VERSION) +
@@ -681,9 +711,18 @@ static void routes(WebServer &srv) {
       String reply = r.ok ? r.body
                           : "{\"ok\":false,\"error\":\"" + jsonEsc(r.err) + "\"}";
       const bool same = (tag == r.tag) || !r.ok;
+      if (same) {
+        ghNotesWebCache().store(reply.c_str(), r.ok, 600000U);
+        ghNotesWebTag() = tag;
+      }
       webJobTake();
       if (same) { srv.send(200, "application/json", reply); return; }
       // Notes for another tag were waiting; asked for this one, start over.
+    }
+    ghNotesWebCache().expire();
+    if (ghNotesWebCache().data && ghNotesWebTag() == tag) {
+      srv.send(200, "application/json", ghNotesWebCache().data);
+      return;
     }
     if (webJobState() == WJS_RUNNING) {
       // Ours or another job's: the page asks again either way.
@@ -709,16 +748,21 @@ static void routes(WebServer &srv) {
       return;
     }
     const bool ai = doc["autoInstall"] | false;
+    const bool ac = doc["autoCheck"].isNull() ? g_upd_autocheck : (doc["autoCheck"] | true);
     const int days = doc["days"] | 0x7F;
     const int tm = doc["timeMin"] | 180;
     if (days < 0 || days > 0x7F || tm < 0 || tm >= 1440) {
       srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid schedule\"}");
       return;
     }
-    otaPrefsSave(ai, (uint8_t)days, (uint16_t)tm);
+    if (ac && days == 0) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Select at least one day\"}");
+      return;
+    }
+    otaPrefsSave(ai, (uint8_t)days, (uint16_t)tm, ac);
     updateCheckScheduleIn(5000);
-    logSDf("Web: OTA schedule -> auto=%d days=0x%02x time=%02d:%02d",
-           ai ? 1 : 0, (unsigned)(days & 0x7F), tm / 60, tm % 60);
+    logSDf("Web: OTA schedule -> check=%d auto=%d days=0x%02x time=%02d:%02d",
+           ac ? 1 : 0, ai ? 1 : 0, (unsigned)(days & 0x7F), tm / 60, tm % 60);
     srv.send(200, "application/json", "{\"ok\":true}");
   });
   routesTail(srv);
@@ -731,6 +775,11 @@ static void ghCheckFinish(WebServer &srv) {
   const WebJobResult& r = webJobResult();
   if (!r.ok) {
     String reply = "{\"ok\":false,\"error\":\"" + jsonEsc(r.err) + "\"}";
+    if (s_check_failed_pre != gh_prerelease) s_check_failures = 0;
+    if (s_check_failures < 255) s_check_failures++;
+    s_check_failed_pre = gh_prerelease;
+    s_check_failed_ms = millis();
+    snprintf(s_check_error, sizeof(s_check_error), "%s", r.err);
     webJobTake();
     srv.send(200, "application/json", reply);
     return;
@@ -769,6 +818,7 @@ static void ghCheckFinish(WebServer &srv) {
       update_available = newer;
       showUpdateBadges(newer);
     }
+    s_check_failures = 0;
     s_check_ms  = millis() ? millis() : 1;   // 0 is reserved for "never"
     s_check_pre = gh_prerelease;
     s_check_new = newer;

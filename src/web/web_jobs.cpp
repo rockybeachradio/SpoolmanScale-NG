@@ -1,3 +1,4 @@
+#include "web/web_list_cache.h"
 #include "web_jobs.h"
 
 #include <ArduinoJson.h>
@@ -225,7 +226,11 @@ void webJobTake() {
   s_state = WJS_IDLE;
 }
 
+void scaleWebCacheTick();
 void webJobsTick() {
+  scaleWebCacheTick();
+  tagSpoolsWebCache().expire();
+  ghNotesWebCache().expire();
   if (s_state == WJS_DONE && millis() - s_done_ms > WEB_JOB_KEEP_MS) {
     Serial.printf("[webjob] result of kind %d dropped, nobody asked\n", (int)s_res.kind);
     webJobTake();

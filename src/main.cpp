@@ -40,6 +40,7 @@
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 #include "hardware/sd_logger.h"
+#include "services/backend_http.h"
 
 void setup() {
   // Before anything that logs, so the ring holds the whole boot.
@@ -48,5 +49,6 @@ void setup() {
 }
 
 void loop() {
+  backendGuardLoopStart();
   appLoop();
 }

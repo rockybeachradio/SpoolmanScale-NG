@@ -1,3 +1,4 @@
+#include "services/backend_http.h"
 #include "github_release.h"
 
 #include <Arduino.h>
@@ -66,8 +67,10 @@ void githubTrust(WiFiClientSecure &client) {
 // when the request or the body did not make it; body holds the whole answer
 // only on 200.
 static int ghApiAttempt(const String &url, String &body) {
+  if (!backendExternalRequestReady()) return HTTPC_ERROR_TOO_LESS_RAM;
   WiFiClientSecure client;
   githubTrust(client);
+  client.setHandshakeTimeout(5);
   HTTPClient http;
   http.begin(client, url);
   http.addHeader("User-Agent", "SpoolmanScale-ESP32");
@@ -108,7 +111,7 @@ static int ghApiGet(const String &url, String &body, char *err, size_t err_len) 
   for (int attempt = 1; attempt <= GH_API_ATTEMPTS; attempt++) {
     if (attempt > 1) delay(GH_API_RETRY_MS);
     code = ghApiAttempt(url, body);
-    if (code >= 0) break;
+    if (code >= 0 || code == HTTPC_ERROR_TOO_LESS_RAM) break;
   }
   if (code != 200 && err && err_len) snprintf(err, err_len, "HTTP %d", code);
   return code;
@@ -340,6 +343,11 @@ bool githubFlashTag(const char *tag, const char *sha256_hex,
     return false;
   }
   const bool check_sha = (sha256_hex && strlen(sha256_hex) == 64);
+
+  if (!backendExternalHeapReady(true)) {
+    if (err && err_len) snprintf(err, err_len, "Low memory, try again later");
+    return false;
+  }
 
   // Keeps the background check from opening a second TLS connection while the
   // image is being written. Cleared on every failing path below; a success

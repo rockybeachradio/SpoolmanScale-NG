@@ -7,6 +7,10 @@
 #include <ArduinoJson.h>
 #include <WebServer.h>
 #include <math.h>
+#include <esp_heap_caps.h>
+#include "app/backend_switch.h"
+#include "services/backend_guard_rules.h"
+#include "services/backend_http.h"
 #include <string.h>
 
 #include "app/app_state.h"
@@ -34,6 +38,7 @@
 
 static char s_fdb_entries_maker[32] = "";
 static char s_fdb_entries_mat[17]   = "";
+static uint32_t s_fdb_entries_ms = 0;
 
 static const char* label() {
   if (g_lang == LANG_DE) return "Waage";
@@ -45,6 +50,116 @@ static const char* activeTagUid() {
   if (g_tag.tray_uuid[0]) return g_tag.tray_uuid;
   if (g_tag.uid_str[0])   return g_tag.uid_str;
   return "";
+}
+
+// Short-lived answers for the Scale page's lists, in PSRAM only. Empty lists
+// and errors are kept too; errors wait longer each time the backend fails.
+struct ScaleWebCache {
+  char* data = nullptr;
+  size_t len = 0;
+  int status = 0;
+  uint32_t at = 0;
+  uint32_t ttl = 0;
+  uint32_t gen = 0;
+  uint32_t writes = 0;
+  uint8_t failures = 0;
+  bool valid = false;
+  bool unstored = false;
+};
+enum { SWC_ACTIVE, SWC_ARCHIVED, SWC_FILAMENTS, SWC_LOCATIONS, SWC_COUNT };
+static ScaleWebCache s_web_cache[SWC_COUNT];
+static constexpr size_t SWC_MAX_BYTES = 128 * 1024;
+
+struct ScaleWebAllocator : ArduinoJson::Allocator {
+  void* allocate(size_t n) override {
+    void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    return p ? p : malloc(n);
+  }
+  void deallocate(void* p) override { heap_caps_free(p); }
+  void* reallocate(void* p, size_t n) override {
+    void* q = heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM);
+    return q ? q : realloc(p, n);
+  }
+};
+static ScaleWebAllocator s_web_alloc;
+
+static void scaleCacheFree(ScaleWebCache& c) {
+  if (c.data) heap_caps_free(c.data);
+  c.data = nullptr;
+  c.len = 0;
+}
+
+void scaleWebCacheTick() {
+  // Expired lists give their memory back even if nobody asks again.
+  for (auto& c : s_web_cache) {
+    if (c.valid && (uint32_t)(millis() - c.at) >= c.ttl) {
+      scaleCacheFree(c);
+      c.valid = false;
+    }
+  }
+}
+
+static bool scaleCacheSend(WebServer& srv, int slot) {
+  ScaleWebCache& c = s_web_cache[slot];
+  if (c.gen != backendGeneration()) {
+    scaleCacheFree(c);
+    c.valid = false;
+    c.failures = 0;
+    c.gen = backendGeneration();
+  }
+  if (!c.valid) return false;
+  const uint32_t age = millis() - c.at;
+  // A successful write makes a good list stale, but never sooner than 2 s.
+  const bool written = c.status == 200 && c.writes != backendWriteSequence() && age >= 2000;
+  if (age >= c.ttl || written) {
+    scaleCacheFree(c);
+    c.valid = false;
+    return false;
+  }
+  if (c.unstored) {
+    srv.send(503, "application/json", "{\"ok\":false,\"error\":\"Please try again in a moment\"}");
+    return true;
+  }
+  srv.send(c.status, "application/json", c.data ? c.data : "{}");
+  return true;
+}
+
+static void scaleCacheStore(WebServer& srv, int slot, int code, const String& json) {
+  ScaleWebCache& c = s_web_cache[slot];
+  scaleCacheFree(c);
+  c.gen = backendGeneration();
+  c.writes = backendWriteSequence();
+  c.at = millis();
+  c.valid = true;
+  c.status = code ? 502 : 200;
+  String bodyText;
+  const char* text = json.c_str();
+  size_t len = json.length();
+  if (code) {
+    if (c.failures < 255) c.failures++;
+    c.ttl = backendBackoffMs(10000U, c.failures, 180000U);
+    bodyText = String("{\"ok\":false,\"error\":\"Backend HTTP ") + code + "\"}";
+    text = bodyText.c_str();
+    len = bodyText.length();
+  } else {
+    c.failures = 0;
+    c.ttl = slot == SWC_LOCATIONS ? 60000U : 15000U;
+  }
+  c.unstored = true;
+  if (len <= SWC_MAX_BYTES) {
+    c.data = (char*)heap_caps_malloc(len + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (c.data) {
+      memcpy(c.data, text, len + 1);
+      c.len = len;
+      c.unstored = false;
+    }
+  }
+  srv.send(c.status, "application/json", text);
+  if (c.unstored) {
+    // Too large or no PSRAM: do not refuse a user who reloads a large list
+    // with a false error, but still pace the requests.
+    c.ttl = code ? c.ttl : 5000U;
+  }
 }
 
 static float currentNetWeight() {
@@ -141,7 +256,7 @@ static String body() {
          ".ng-stab i{width:7px;height:7px;border-radius:50%;background:var(--good)}"
          ".ng-drawer{margin-top:16px;display:none}"
          ".ng-drawer.open{display:block}"
-         ".ng-dhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}"
+         ".ng-dhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.ng-dhead h2{flex:1;min-width:0}.ng-dhead.has-back h2{text-align:center}#dr-back{flex:0 0 auto}"
          ".ng-dhead h2{margin:0;font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}"
          ".ng-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:6px}"
          ".ng-mbtn{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;"
@@ -213,8 +328,8 @@ static String body() {
          "<div class='ng-fb'><span class='msg' id='sc-msg'></span></div></div></div>");
 
   // Context-dependent action panel directly BELOW the two cards (NO modal overlay)
-  h += F("<div class='card wide ng-drawer' id='ng-drawer'>"
-         "<div class='ng-dhead'><h2 id='dr-title'></h2>"
+  h += F("<div class='card wide ng-drawer' id='ng-pick'><div class='ng-dhead'><h2 id='pick-title'></h2></div><div id='pick-body'></div><span class='msg' id='pick-msg'></span></div><div class='card wide ng-drawer' id='ng-drawer'>"
+         "<div class='ng-dhead'><button type='button' class='quiet' id='dr-back' hidden></button><h2 id='dr-title'></h2>"
          "<button type='button' class='quiet' id='dr-close'>&#10005;</button></div>"
          "<div id='dr-body'></div>"
          "<span class='msg' id='dr-msg'></span></div>");
@@ -233,7 +348,7 @@ static String body() {
            "dried:'Heute getrocknet',reactivate:'Reaktivieren',chgLoc:'Ändern',clrLoc:'Leeren',saveTareW:'Speichern',"
            "save:'Gewicht speichern',full:'Als voll speichern (100%)',tare:'Tarieren (0 g)',"
            "bagW:'Beutelgewicht',autoW:'Auto-Wiegen',on:'Ein',off:'Aus',"
-           "newFromFil:'Neu aus Filament',enterId:'Neu per Spulen-ID',loadAssign:'Laden / Zuweisen',"
+           "newFromFil:'Neu aus Filament',enterId:'Per Spulen-ID verknüpfen',selExist:'Vorhandene Spule wählen',selViaId:'Per Spulen-ID auswählen',loadAssign:'Laden / Zuweisen',"
            "activeSp:'Aktive Spule',archSp:'Archivierte Spule',fromDb:'Neu aus Datenbank',"
            "activeSub:'Vorhandene Spule wählen',archSub:'Archivierte Spule wählen',fromDbSub:'Aus Filament-Datenbank erstellen',"
            "initW:'Anfangsgewicht (g)',price:'Preis (optional)',create:'Spule anlegen',tareOk:'Waage auf 0 g tariert',"
@@ -253,7 +368,7 @@ static String body() {
            "dried:'Séché aujourd\x27hui',reactivate:'Réactiver',chgLoc:'Modifier',clrLoc:'Effacer',saveTareW:'Enregistrer',"
            "save:'Enregistrer le poids',full:'Marquer pleine (100%)',tare:'Tarer (0 g)',"
            "bagW:'Poids du sac',autoW:'Pesée auto',on:'Activé',off:'Désactivé',"
-           "newFromFil:'Nouveau depuis filament',enterId:'Nouveau par ID bobine',loadAssign:'Charger / Attribuer',"
+           "newFromFil:'Nouveau depuis filament',enterId:'Lier par ID de bobine',selExist:'Choisir une bobine existante',selViaId:'Choisir par ID de bobine',loadAssign:'Charger / Attribuer',"
            "activeSp:'Bobine active',archSp:'Bobine archivée',fromDb:'Nouveau depuis la base',"
            "activeSub:'Choisir une bobine active',archSub:'Choisir une bobine archivée',fromDbSub:'Créer depuis la base filaments',"
            "initW:'Poids initial (g)',price:'Prix (optionnel)',create:'Créer bobine',tareOk:'Balance tarée à 0 g',"
@@ -273,7 +388,7 @@ static String body() {
            "dried:'Dried today',reactivate:'Reactivate',chgLoc:'Change',clrLoc:'Clear',saveTareW:'Save',"
            "save:'Save weight',full:'Save as full (100%)',tare:'Tare (0 g)',"
            "bagW:'Bag weight',autoW:'Auto weight',on:'On',off:'Off',"
-           "newFromFil:'New from Filament',enterId:'New by Spool ID',loadAssign:'Load / Assign',"
+           "newFromFil:'New from Filament',enterId:'Link by Spool ID',selExist:'Select existing spool',selViaId:'Select via spool ID',loadAssign:'Load / Assign',"
            "activeSp:'Active Spool',archSp:'Archived Spool',fromDb:'New from Database',"
            "activeSub:'Pick an existing active spool',archSub:'Pick an archived spool',fromDbSub:'Create from filament database',"
            "initW:'Initial weight (g)',price:'Price (optional)',create:'Create spool',tareOk:'Scale tared to 0 g',"
@@ -286,18 +401,22 @@ static String body() {
   h += F("};");
 
   h += F(R"JS(
-let D=null,openPanel='',infoDismissedId=0,lastInfoSpoolId=0;
+let D=null,openPanel='',infoDismissedId=0,lastInfoSpoolId=0,assignDismissed='',pickOpen=false;
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function fgFor(hex){const n=parseInt((hex||'3B82F6').replace('#',''),16)||0x3B82F6;const r=(n>>16)&255,g=(n>>8)&255,b=n&255;return (0.299*r+0.587*g+0.114*b)>160?'#111827':'#F9FAFB';}
 function stateOf(d){if(!d)return 'empty';if(d.hasSpool&&d.spool)return 'spool';if(d.tagPresent)return 'unknown_tag';if(d.scaleFitted&&d.scaleReady&&d.grossG>=15)return 'no_tag';return 'empty';}
+function blurBox(box){if(!box)return;const ae=document.activeElement;if(ae&&box.contains(ae)&&ae.blur)ae.blur();}
+function assignKey(st){if(st==='unknown_tag')return 'tag:'+((D&&D.tagUid)||'');if(st==='no_tag')return 'notag';return '';}
 function closeDrawer(byUser){
+  blurBox($('ng-drawer'));
   if(byUser&&openPanel==='info'&&D&&D.spool)infoDismissedId=D.spool.id;
+  if(byUser&&openPanel==='assign')assignDismissed=assignKey(stateOf(D));
   openPanel='';lastInfoSpoolId=0;
   $('ng-drawer').classList.remove('open');
   $('ng-left').classList.remove('sel');$('ng-right').classList.remove('sel');
 }
 function showDrawer(kind,title,html){
-  openPanel=kind;$('dr-title').textContent=title;$('dr-body').innerHTML=html;$('dr-msg').textContent='';
+  openPanel=kind;$('dr-title').textContent=title;$('dr-body').innerHTML=html;$('dr-msg').textContent='';syncDrawerBack();
   $('ng-drawer').classList.add('open');
   $('ng-left').classList.toggle('sel',kind==='info'||kind==='assign');
   $('ng-right').classList.toggle('sel',kind==='weight');
@@ -371,7 +490,7 @@ let FILS=null,PICK_V='',PICK_F=null,SP_LIST=null,SP_ARCH=false;
 let FDB_MAKERS=null,FDB_M='',FDB_MAT='',FDB_ENTRIES=null,FDB_E=null;
 function openAssignMenu(){
   const st=stateOf(D);
-  const title=(st==='unknown_tag')?L.newCopy:L.spoolById;
+  const title=L.newCopy;
   let m='<div class="ng-menu">'
     +'<button type="button" class="ng-mbtn" onclick="openFilPicker()"><b>'+L.newFromFil+'</b><span>'+L.vendor+' &#8594; Filament &#8594; '+L.create+'</span></button>'
     +'<button type="button" class="ng-mbtn" onclick="openIdEntry()"><b>'+L.enterId+'</b><span>'+L.loadAssign+'</span></button>'
@@ -629,8 +748,60 @@ function doAssignId(id){post('/api/scale/assign',JSON.stringify({id:id})).then(r
 function doCreate(){if(!PICK_F){flash('dr-msg',WS.err,true,3000);return;}const wt=+$('cr-wt').value||1000,sw=+$('cr-tare').value||0,pr=+$('cr-pr').value||0;const btn=$('cr-go');if(btn)btn.disabled=true;post('/api/scale/create',JSON.stringify({filamentId:PICK_F.id||0,templateSpoolId:PICK_F.tpl||0,initialWeight:wt,spoolWeight:sw,price:pr})).then(r=>{if(btn)btn.disabled=false;flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
 function doClearLifted(){post('/api/scale/clear','').then(()=>{closeDrawer();poll();});}
 
+function hidePick(){
+  const box=$('ng-pick'); if(!box)return;
+  blurBox(box); box.classList.remove('open'); pickOpen=false;
+}
+function showPickCard(){
+  const box=$('ng-pick'); if(!box)return;
+  $('pick-title').textContent=L.selExist;
+  if(!pickOpen){
+    $('pick-body').innerHTML='<div class="ng-menu"><button type="button" class="ng-mbtn" id="pick-id-btn"><b>'+L.selViaId+'</b><span>'+L.loadAssign+'</span></button></div>';
+    $('pick-id-btn').onclick=revealPickId;
+  }
+  box.classList.add('open');
+}
+function revealPickId(){
+  pickOpen=true;
+  $('pick-body').innerHTML='<p class="hint" style="margin-bottom:10px">'+L.idHint+'</p>'
+    +'<div class="inrow"><input type="number" id="pick-id" min="1" placeholder="ID" style="max-width:160px">'
+    +'<button type="button" id="pick-go">'+L.loadAssign+'</button></div>';
+  const inp=$('pick-id');
+  const go=()=>{const id=parseInt((inp&&inp.value)||'',10); if(!id||id<1){flash('pick-msg',WS.err,true,2500);return;} doAssignId(id);};
+  $('pick-go').onclick=go;
+  if(inp){inp.focus(); inp.addEventListener('keydown',e=>{if(e.key==='Enter')go();});}
+}
+function syncPick(st){
+  if(st==='no_tag') showPickCard();
+  else hidePick();
+}
+
+
+function syncDrawerBack(){
+  const head=document.querySelector('#ng-drawer .ng-dhead');
+  if(!head)return;
+  const title=$('dr-title');
+  const found=[...document.querySelectorAll('#dr-body button')].find(b=>b.closest('.ng-pick-head') && b.textContent.indexOf(L.back)>=0);
+  const prev=$('dr-back');
+  if(!found){
+    if(prev && prev.parentNode===head && !syncDrawerBack.moved){prev.remove();head.classList.remove('has-back');}
+    return;
+  }
+  if(prev && prev.parentNode===head) prev.remove();
+  found.id='dr-back';
+  found.hidden=false;
+  syncDrawerBack.moved=true;
+  head.insertBefore(found, title);
+  head.classList.add('has-back');
+  setTimeout(()=>{syncDrawerBack.moved=false;},0);
+}
+let prevScaleState='';
 function render(d){
-  D=d;const st=stateOf(d);
+  const stNow=stateOf(d);
+  try{renderScale(d,stNow);}finally{prevScaleState=stNow;}
+}
+function renderScale(d,st){
+  D=d;
   const bw=$('ng-be-warn');
   if(d.backendConfigured&&!d.backendOk){
     bw.style.display='flex';
@@ -657,6 +828,11 @@ function render(d){
     l1.textContent=s.vendor||'—';l2.style.display='block';l2.textContent=s.name||'—';
     sub.textContent=s.location||'';mat.style.display='inline-flex';mat.textContent=s.material||'—';
     hint.textContent=L.tapInfo;
+    // A spool that became known replaces the cards for an unidentified one.
+    syncPick(st);
+    if(prevScaleState&&prevScaleState!=='spool'&&openPanel!==''&&openPanel!=='info'&&openPanel!=='weight'){
+      closeDrawer();
+    }
     // Automatically show More Info card below when a spool is placed
     if(openPanel===''&&infoDismissedId!==s.id){
       openMoreInfo();
@@ -666,6 +842,15 @@ function render(d){
   }else{
     infoDismissedId=0;
     if(openPanel==='info'||openPanel==='weight')closeDrawer();
+    const assignable=(st==='unknown_tag'&&!d.lookupBusy)||st==='no_tag';
+    if(assignable){
+      const key=assignKey(st);
+      if(openPanel===''&&assignDismissed!==key) openAssignMenu();
+    }else if(openPanel==='assign'&&st!=='unknown_tag'&&st!=='no_tag'){
+      closeDrawer();
+    }
+    if(st==='empty') assignDismissed='';
+    syncPick(st);
     lc.style.background='var(--surface)';lc.style.color='var(--ink)';lc.style.borderColor='var(--line)';
     $('sp-kick').style.color='';sid.style.display='none';l2.style.display='none';mat.style.display='none';
     if(st==='unknown_tag'){const chk=!!d.lookupBusy;l1.textContent=chk?L.checking:L.unkTag;sub.textContent='UID: '+(d.tagUid||'—');hint.textContent=chk?'':L.tapNew;}
@@ -697,6 +882,7 @@ function render(d){
 }
 function poll(){fetch('/api/scale/live',{cache:'no-store'}).then(r=>r.json()).then(render).catch(()=>{});}
 poll();setInterval(poll,900);
+new MutationObserver(()=>{if(!syncDrawerBack._busy){syncDrawerBack._busy=true;try{syncDrawerBack();}finally{syncDrawerBack._busy=false;}}}).observe($('dr-body'),{childList:true,subtree:true});
 $('dr-close').addEventListener('click',()=>closeDrawer(true));
 $('ng-lift-b').addEventListener('click',doClearLifted);
 $('btn-save').addEventListener('click',e=>{
@@ -708,7 +894,7 @@ $('btn-save').addEventListener('click',e=>{
 $('ng-left').addEventListener('click',()=>{
   const st=stateOf(D);
   if(st==='spool'){if(openPanel==='info')closeDrawer(true);else{infoDismissedId=0;openMoreInfo();}}
-  else if(st==='unknown_tag'||st==='no_tag'){if(openPanel==='assign')closeDrawer();else openAssignMenu();}
+  else if(st==='unknown_tag'||st==='no_tag'){if(openPanel==='assign')closeDrawer(true);else{assignDismissed='';openAssignMenu();}}
 });
 $('ng-right').addEventListener('click',()=>{
   const st=stateOf(D);
@@ -850,6 +1036,8 @@ static void routes(WebServer &srv) {
       return;
     }
     const bool wantArchived = (srv.arg("archived") == "1");
+    const int cacheSlot = wantArchived ? SWC_ARCHIVED : SWC_ACTIVE;
+    if (scaleCacheSend(srv, cacheSlot)) return;
     JsonDocument filter;
     filter[0]["id"] = true;
     filter[0]["archived"] = true;
@@ -861,13 +1049,13 @@ static void routes(WebServer &srv) {
     filter[0]["filament"]["weight"] = true;
     filter[0]["filament"]["vendor"]["name"] = true;
 
-    JsonDocument raw;
+    JsonDocument raw(&s_web_alloc);
     const int code = backendGetSpoolListJson(cfg_spoolman_base, wantArchived, raw, 8000, &filter, nullptr, wantArchived);
     if (code < 200 || code >= 300 || !raw.is<JsonArray>()) {
-      srv.send(502, "application/json", String("{\"ok\":false,\"error\":\"Backend HTTP ") + code + "\"}");
+      scaleCacheStore(srv, cacheSlot, (code < 200 || code >= 300) && code != 0 ? code : -2, String());
       return;
     }
-    JsonDocument out;
+    JsonDocument out(&s_web_alloc);
     out["ok"] = true;
     JsonArray items = out["items"].to<JsonArray>();
     for (JsonObject sp : raw.as<JsonArray>()) {
@@ -885,7 +1073,7 @@ static void routes(WebServer &srv) {
     }
     String json;
     serializeJson(out, json);
-    srv.send(200, "application/json", json);
+    scaleCacheStore(srv, cacheSlot, 0, json);
   });
 
   srv.on("/api/scale/fdb", HTTP_GET, [&srv]() {
@@ -894,9 +1082,26 @@ static void routes(WebServer &srv) {
       srv.send(200, "application/json", "{\"ok\":false,\"error\":\"Filament database not supported\"}");
       return;
     }
-    if (fdbState() == FDB_DONE) fdbTake();
+    static uint8_t fdb_failures = 0;
+    static uint32_t fdb_failed_ms = 0;
+    static uint32_t fdb_gen = 0;
+    if (fdb_gen != backendGeneration()) { fdb_gen = backendGeneration(); fdb_failures = 0; }
+    if (fdbState() == FDB_DONE) {
+      const int fc = fdbResultCode();
+      if (fc >= 200 && fc < 300) fdb_failures = 0;
+      else {
+        if (fdb_failures < 255) fdb_failures++;
+        fdb_failed_ms = millis();
+      }
+      fdbTake();
+    }
     if (fdbState() == FDB_RUNNING) {
       srv.send(200, "application/json", "{\"ok\":true,\"loading\":true}");
+      return;
+    }
+    if (fdb_failures &&
+        (uint32_t)(millis() - fdb_failed_ms) < backendBackoffMs(10000U, fdb_failures, 180000U)) {
+      srv.send(503, "application/json", "{\"ok\":false,\"error\":\"Filament database unavailable, try again later\"}");
       return;
     }
     if (!fdbIndexReady()) {
@@ -964,9 +1169,12 @@ static void routes(WebServer &srv) {
       srv.send(200, "application/json", json);
       return;
     }
+    // An empty result is an answer too: keep it for a minute instead of
+    // asking again on every poll.
     if (strcasecmp(s_fdb_entries_maker, maker.c_str()) != 0 ||
         strcasecmp(s_fdb_entries_mat, mat.c_str()) != 0 ||
-        fdbEntryCount() == 0) {
+        (fdbEntryCount() == 0 && (uint32_t)(millis() - s_fdb_entries_ms) >= 60000UL)) {
+      s_fdb_entries_ms = millis();
       snprintf(s_fdb_entries_maker, sizeof(s_fdb_entries_maker), "%s", maker.c_str());
       snprintf(s_fdb_entries_mat, sizeof(s_fdb_entries_mat), "%s", mat.c_str());
       if (!fdbStartEntries(maker.c_str(), mat.c_str())) {
@@ -1060,6 +1268,8 @@ static void routes(WebServer &srv) {
       srv.send(503, "application/json", "{\"ok\":false,\"error\":\"Backend not configured\"}");
       return;
     }
+    const int cacheSlot = SWC_FILAMENTS;
+    if (scaleCacheSend(srv, cacheSlot)) return;
     JsonDocument filter;
     filter[0]["id"] = true;
     filter[0]["filament"]["id"] = true;
@@ -1071,13 +1281,13 @@ static void routes(WebServer &srv) {
     filter[0]["filament"]["price"] = true;
     filter[0]["filament"]["vendor"]["name"] = true;
 
-    JsonDocument raw;
+    JsonDocument raw(&s_web_alloc);
     const int code = backendGetSpoolListJson(cfg_spoolman_base, true, raw, 8000, &filter);
     if (code < 200 || code >= 300 || !raw.is<JsonArray>()) {
-      srv.send(502, "application/json", String("{\"ok\":false,\"error\":\"Backend HTTP ") + code + "\"}");
+      scaleCacheStore(srv, cacheSlot, (code < 200 || code >= 300) && code != 0 ? code : -2, String());
       return;
     }
-    JsonDocument out;
+    JsonDocument out(&s_web_alloc);
     out["ok"] = true;
     JsonArray items = out["items"].to<JsonArray>();
     int seen[192];
@@ -1109,7 +1319,7 @@ static void routes(WebServer &srv) {
     }
     String json;
     serializeJson(out, json);
-    srv.send(200, "application/json", json);
+    scaleCacheStore(srv, cacheSlot, 0, json);
   });
 
   srv.on("/api/scale/create", HTTP_POST, [&srv]() {
@@ -1187,13 +1397,15 @@ static void routes(WebServer &srv) {
       srv.send(503, "application/json", "{\"ok\":false,\"error\":\"Backend not configured\"}");
       return;
     }
-    JsonDocument raw;
+    const int cacheSlot = SWC_LOCATIONS;
+    if (scaleCacheSend(srv, cacheSlot)) return;
+    JsonDocument raw(&s_web_alloc);
     const int code = backendGetLocationsJson(cfg_spoolman_base, raw, 5000);
     if (code < 200 || code >= 300) {
-      srv.send(502, "application/json", String("{\"ok\":false,\"error\":\"Backend HTTP ") + code + "\"}");
+      scaleCacheStore(srv, cacheSlot, (code < 200 || code >= 300) && code != 0 ? code : -2, String());
       return;
     }
-    JsonDocument out;
+    JsonDocument out(&s_web_alloc);
     out["ok"] = true;
     JsonArray items = out["items"].to<JsonArray>();
     if (raw.is<JsonArray>()) {
@@ -1204,7 +1416,7 @@ static void routes(WebServer &srv) {
     }
     String resp;
     serializeJson(out, resp);
-    srv.send(200, "application/json", resp);
+    scaleCacheStore(srv, cacheSlot, 0, resp);
   });
 
   srv.on("/api/scale/location", HTTP_POST, [&srv]() {

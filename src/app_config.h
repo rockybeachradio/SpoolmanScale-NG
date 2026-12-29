@@ -1,6 +1,6 @@
 #pragma once
 
-#define FW_VERSION "v0.9.3-ng.23"
+#define FW_VERSION "v0.9.3-ng.24"
 #define REPO_URL "https://github.com/rockybeachradio/SpoolmanScale-NG"
 
 // Backlight PWM duty on GPIO45, 8 bit, straight through to LovyanGFX. Not a
@@ -223,7 +223,7 @@
 // probe doubles the gap up to this: a probe blocks the loop for up to the 5 s
 // connect timeout, and on 21.09.2026 two of them back to back left the loop
 // one pass in 12 s, which read as a frozen scale.
-#define TAG_RECHECK_MAX_MS  60000
+#define TAG_RECHECK_MAX_MS  180000
 
 // How long a picker that opened by itself - the location list after a spool
 // was lifted, BamBuddy's bay choice - waits for a tap before it closes as if

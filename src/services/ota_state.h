@@ -46,7 +46,7 @@ extern bool g_upd_auto_install;
 extern uint8_t  g_upd_sched_days;
 extern uint16_t g_upd_sched_min;
 void otaPrefsLoad();
-void otaPrefsSave(bool auto_install, uint8_t days, uint16_t minutes);
+void otaPrefsSave(bool auto_install, uint8_t days, uint16_t minutes, bool auto_check);
 
 // When the running build first ran, as a UTC epoch. 0 means not known: the
 // stamp is only written once the clock is set, and a build installed before

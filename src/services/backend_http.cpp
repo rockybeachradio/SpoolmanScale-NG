@@ -14,6 +14,10 @@
 #include "services/prefs_store.h"
 #include "services/server_refusal.h"
 #include "services/worker_heap.h"
+#include "services/backend_guard_rules.h"
+#include "services/loop_task.h"
+#include <esp_heap_caps.h>
+#include "lwip/netdb.h"
 
 // Opening the connection ahead of time is a task of its own: the handshake
 // would otherwise stand the loop still for 0.6 s. The stack is the update
@@ -94,6 +98,34 @@ static bool splitHost(const char* url, String& host, uint16_t& port) {
   port = 443;
   if (*end == ':') port = (uint16_t)atoi(end + 1);
   return port != 0;
+}
+
+int BackendTls::connect(const char *host, uint16_t port) {
+  return connect(host, port, (int32_t)_timeout);
+}
+
+int BackendTls::connect(const char *host, uint16_t port, int32_t timeout) {
+  if (!host || !host[0]) return 0;
+  IPAddress literal;
+  if (literal.fromString(host) || host[0] == '[') return Base::connect(host, port, timeout);
+
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_socktype = SOCK_STREAM;
+  hints.ai_family = AF_INET;
+  struct addrinfo *res = nullptr;
+  if (lwip_getaddrinfo(host, "0", &hints, &res) == 0 && res) {
+    struct sockaddr_in *v4 = (struct sockaddr_in *)res->ai_addr;
+    IPAddress ip(v4->sin_addr.s_addr);
+    lwip_freeaddrinfo(res);
+    _timeout = timeout;
+    // Same call the stock connect makes after its own lookup.
+    if (_pskIdent && _psKey) return Base::connect(host, port, timeout);
+    return WiFiClientSecure::connect(ip, port, host, _CA_cert, _cert, _private_key) ? 1 : 0;
+  }
+  if (res) lwip_freeaddrinfo(res);
+  // No A record: fall back to the stock path (IPv6-only servers).
+  return Base::connect(host, port, timeout);
 }
 
 // Looked up with the very call the client makes in its connect(), so a name
@@ -356,7 +388,249 @@ void BackendHttp::end() {
   Http::end();
 }
 
+// ---- global request guard -------------------------------------
+static portMUX_TYPE s_guard_mux = portMUX_INITIALIZER_UNLOCKED;
+static BackendBucket s_bucket;
+static BackendCircuit s_circuits[4];
+static bool s_low_heap_logged = false;
+static bool s_rate_logged = false;
+static uint32_t s_rate_log_ms = 0;
+static uint32_t s_rate_dropped = 0;
+// Loop task only: network time spent in the current loop pass.
+static uint32_t s_loop_net_ms = 0;
+static bool s_loop_budget_logged = false;
+static bool s_loop_budget_active = false;
+#define BACKEND_LOOP_PASS_BUDGET_MS 12000UL
+
+static uint32_t guardHash(const char* url) {
+  // Scheme, host and port identify the server.
+  uint32_t h = 2166136261U;
+  const char* p = strstr(url, "://");
+  const char* q = p ? p + 3 : url;
+  const char* end = q;
+  while (*end && *end != '/' && *end != '?' && *end != '#') end++;
+  const char* start = q;
+  for (const char* a = q; a < end; a++) if (*a == '@') start = a + 1;
+  bool has_port = false;
+  if (*start == '[') {
+    for (const char* a = start; a < end; a++) if (a[0] == ']' && a + 1 < end && a[1] == ':') has_port = true;
+  } else {
+    for (const char* a = start; a < end; a++) if (*a == ':') has_port = true;
+  }
+  const bool tls = backendUrlIsHttps(url);
+  h = (h ^ (tls ? 1U : 2U)) * 16777619U;
+  for (const char* a = start; a < end; a++) {
+    char c = *a;
+    if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+    h = (h ^ (uint8_t)c) * 16777619U;
+  }
+  if (!has_port) {
+    for (const char* a = tls ? ":443" : ":80"; *a; a++) h = (h ^ (uint8_t)*a) * 16777619U;
+  }
+  return h ? h : 1;
+}
+
+// Holding s_guard_mux.
+static BackendCircuit* circuitFor(uint32_t key) {
+  BackendCircuit* oldest = &s_circuits[0];
+  for (auto& c : s_circuits) {
+    if (c.key == key) return &c;
+    if (!c.key) { oldest = &c; break; }
+    if ((uint32_t)(c.last_ms) < (uint32_t)(oldest->last_ms)) oldest = &c;
+  }
+  *oldest = BackendCircuit{};
+  oldest->key = key;
+  return oldest;
+}
+
+static bool heapCheck(bool tls, bool background) {
+  const uint32_t free_bytes = (uint32_t)ESP.getFreeHeap();
+  const uint32_t largest = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  const bool ok = backendHeapAllows(free_bytes, largest, tls, background);
+  bool log_low = false, log_ok = false;
+  portENTER_CRITICAL(&s_guard_mux);
+  if (!ok && !s_low_heap_logged) { s_low_heap_logged = true; log_low = true; }
+  // Recover with a margin, so memory moving around the floor logs once.
+  if (ok && s_low_heap_logged && free_bytes >= BACKEND_HEAP_BG_TLS_FREE + 6000U &&
+      largest >= BACKEND_HEAP_BG_TLS_BLOCK + 4096U) {
+    s_low_heap_logged = false;
+    log_ok = true;
+  }
+  portEXIT_CRITICAL(&s_guard_mux);
+  if (log_low)
+    logSDf("Backend: low heap (%u free, largest block %u), network requests postponed",
+           (unsigned)free_bytes, (unsigned)largest);
+  if (log_ok)
+    logSDf("Backend: heap recovered (%u free, largest block %u)", (unsigned)free_bytes, (unsigned)largest);
+  return ok;
+}
+
+void backendGuardLoopStart() {
+  s_loop_budget_active = true;
+  s_loop_net_ms = 0;
+  s_loop_budget_logged = false;
+}
+
+static void guardResetCircuits() {
+  portENTER_CRITICAL(&s_guard_mux);
+  for (auto& c : s_circuits) c = BackendCircuit{};
+  portEXIT_CRITICAL(&s_guard_mux);
+}
+
+bool backendExternalHeapReady(bool tls) { return heapCheck(tls, true); }
+
+bool backendBackgroundReady(const char* url) {
+  if (!url) url = backendBaseUrl();
+  if (!url || !url[0]) return true;
+  if (!heapCheck(backendUrlIsHttps(url), true)) return false;
+  const uint32_t key = guardHash(url);
+  const uint32_t now = millis();
+  bool ok;
+  portENTER_CRITICAL(&s_guard_mux);
+  ok = !circuitFor(key)->blocked(now) && s_bucket.available(now, false);
+  portEXIT_CRITICAL(&s_guard_mux);
+  return ok;
+}
+
+// Returns 0 when the request may go; otherwise the error to give the caller.
+static int guardEvaluate(uint32_t key, bool tls, bool write, bool consume) {
+  const uint32_t now = millis();
+  if (!heapCheck(tls, false)) return HTTPC_ERROR_TOO_LESS_RAM;
+  int result = 0;
+  bool log_rate = false;
+  uint32_t dropped = 0;
+  bool log_budget = false;
+  portENTER_CRITICAL(&s_guard_mux);
+  BackendCircuit* c = circuitFor(key);
+  if (c->blocked(now)) {
+    result = HTTPC_ERROR_CONNECTION_REFUSED;
+  } else if (!write && s_loop_budget_active && onLoopTask() && s_loop_net_ms >= BACKEND_LOOP_PASS_BUDGET_MS) {
+    result = HTTPC_ERROR_READ_TIMEOUT;
+    if (!s_loop_budget_logged) { s_loop_budget_logged = true; log_budget = true; }
+  } else {
+    const bool ok = consume ? s_bucket.take(now, write) : s_bucket.available(now, write);
+    if (!ok) {
+      result = HTTPC_ERROR_CONNECTION_REFUSED;
+      if (consume) {
+        s_rate_dropped++;
+        if (!s_rate_logged || (uint32_t)(now - s_rate_log_ms) >= 60000UL) {
+          s_rate_logged = true;
+          s_rate_log_ms = now;
+          dropped = s_rate_dropped;
+          s_rate_dropped = 0;
+          log_rate = true;
+        }
+      }
+    }
+  }
+  portEXIT_CRITICAL(&s_guard_mux);
+  if (log_rate)
+    logSDf("Backend: request limit reached (%u/min, burst %u), %u request(s) not sent",
+           (unsigned)BACKEND_GUARD_PER_MINUTE, (unsigned)BACKEND_GUARD_BURST, (unsigned)dropped);
+  if (log_budget)
+    logSD("Backend: this loop pass already waited long enough for the network, further reads postponed");
+  return result;
+}
+
+static void guardRecord(uint32_t key, int code) {
+  const bool failed = code == HTTPC_ERROR_CONNECTION_REFUSED ||
+                      code == HTTPC_ERROR_SEND_HEADER_FAILED ||
+                      code == HTTPC_ERROR_SEND_PAYLOAD_FAILED ||
+                      code == HTTPC_ERROR_NOT_CONNECTED ||
+                      code == HTTPC_ERROR_CONNECTION_LOST ||
+                      code == HTTPC_ERROR_NO_HTTP_SERVER ||
+                      code == HTTPC_ERROR_READ_TIMEOUT ||
+                      code == 500 || code == 502 || code == 503 || code == 504;
+  if (!failed && code <= 0) return;
+  uint32_t pause = 0;
+  bool opened = false;
+  portENTER_CRITICAL(&s_guard_mux);
+  BackendCircuit* c = circuitFor(key);
+  opened = c->note(millis(), failed);
+  pause = c->pause_ms;
+  portEXIT_CRITICAL(&s_guard_mux);
+  if (opened) logSDf("Backend: server failing (HTTP %d), pausing requests for %u s", code, (unsigned)(pause / 1000));
+}
+
+int BackendHttp::guardBefore(const char* type) {
+  const bool write = !(type && strcmp(type, "GET") == 0);
+  guard_write_ = write;
+  int refused = guard_refused_;
+  if (!refused) refused = guardEvaluate(guard_key_, guard_tls_, write, true);
+  if (refused) { _returnCode = refused; return refused; }
+  if (onLoopTask()) {
+    if (_connectTimeout <= 0 || _connectTimeout > (int32_t)BACKEND_LOOP_CONNECT_MS)
+      setConnectTimeout(BACKEND_LOOP_CONNECT_MS);
+    if (_tcpTimeout == 0 || _tcpTimeout > BACKEND_LOOP_READ_MS) setTimeout(BACKEND_LOOP_READ_MS);
+  } else {
+    if (_connectTimeout <= 0 || _connectTimeout > 5000) setConnectTimeout(5000);
+    if (_tcpTimeout == 0 || _tcpTimeout > BACKEND_WORKER_READ_MS) setTimeout(BACKEND_WORKER_READ_MS);
+  }
+  if (_redirectLimit > 3) setRedirectLimit(3);
+  return 0;
+}
+
+static volatile uint32_t s_write_seq = 0;
+uint32_t backendWriteSequence() { return s_write_seq; }
+
+int BackendHttp::guardAfter(int code) {
+  if (guard_write_ && code >= 200 && code < 300 &&
+      _uri.indexOf("heartbeat") < 0 && _uri.indexOf("scale-reading") < 0 &&
+      _uri.indexOf("/weight/live") < 0) {
+    portENTER_CRITICAL(&s_guard_mux);
+    s_write_seq = s_write_seq + 1;
+    portEXIT_CRITICAL(&s_guard_mux);
+  }
+  guardRecord(guard_key_, code);
+  _returnCode = code;
+  return code;
+}
+
+int BackendHttp::sendRequest(const char* type, uint8_t* payload, size_t size) {
+  const int refused = guardBefore(type);
+  if (refused) return refused;
+  const uint32_t t0 = millis();
+  const int code = Http::sendRequest(type, payload, size);
+  if (onLoopTask()) s_loop_net_ms += (uint32_t)(millis() - t0);
+  return guardAfter(code);
+}
+int BackendHttp::sendRequest(const char* type, Stream* stream, size_t size) {
+  const int refused = guardBefore(type);
+  if (refused) return refused;
+  const uint32_t t0 = millis();
+  const int code = Http::sendRequest(type, stream, size);
+  if (onLoopTask()) s_loop_net_ms += (uint32_t)(millis() - t0);
+  return guardAfter(code);
+}
+int BackendHttp::GET() { return sendRequest("GET"); }
+int BackendHttp::POST(uint8_t* p, size_t n) { return sendRequest("POST", p, n); }
+int BackendHttp::PATCH(uint8_t* p, size_t n) { return sendRequest("PATCH", p, n); }
+int BackendHttp::PUT(uint8_t* p, size_t n) { return sendRequest("PUT", p, n); }
+
 bool BackendHttp::begin(const String& url) {
+  guard_key_ = guardHash(url.c_str());
+  guard_tls_ = backendUrlIsHttps(url.c_str());
+  // Also saves the DNS lookup. The token itself is taken when the request is
+  // sent, when its method is known; check here as a write so a reserved write
+  // is not refused before its method is known.
+  guard_refused_ = guardEvaluate(guard_key_, guard_tls_, true, false);
+  if (guard_refused_) {
+    noteRefusal();
+    settle();
+    newAnswer();
+    _returnCode = guard_refused_;
+    return false;
+  }
+  const bool ok = beginInner(url);
+  if (!ok) {
+    guardRecord(guard_key_, HTTPC_ERROR_CONNECTION_REFUSED);
+    // Do not let the caller send the request anyway after a failed begin().
+    guard_refused_ = HTTPC_ERROR_CONNECTION_REFUSED;
+  }
+  return ok;
+}
+
+bool BackendHttp::beginInner(const String& url) {
   // Begun again on the same object: the answer before is done with.
   noteRefusal();
   settle();
@@ -428,6 +702,7 @@ BackendHttp::~BackendHttp() {
 }
 
 void backendConnClose() {
+  guardResetCircuits();
   if (!s_mux) return;
   if (xSemaphoreTake(s_mux, pdMS_TO_TICKS(WARM_WAIT_MS)) != pdTRUE) return;
   if (s_pool) s_pool->stop();
@@ -456,6 +731,14 @@ static void warmTask(void*) {
 
 static void warmStart() {
   if (s_warming || !ensureMux()) return;
+  if (!backendBackgroundReady(backendBaseUrl())) return;
+  {
+    static uint32_t last_warm = 0;
+    static bool warmed = false;
+    if (warmed && millis() - last_warm < 10000UL) return;
+    warmed = true;
+    last_warm = millis();
+  }
   // Silent: the warm-up is a nicety, the request after it handshakes anyway.
   if (!workerHeapReady(nullptr, workerFloorBackend(), WARM_STACK_BYTES, nullptr)) return;
   s_warming = true;
@@ -495,4 +778,27 @@ void backendConnTick() {
     last_uid[0] = '\0';
   }
   if (coming) warmStart();
+}
+
+// GitHub and the Bambu catalogue use their own client. Bound their metadata
+// requests too: at most 12 per minute, separately from the backend.
+bool backendExternalRequestReady() {
+  if (!heapCheck(true, false)) return false;
+  static uint32_t window = 0;
+  static uint8_t count = 0;
+  static bool logged = false;
+  bool ok, log = false;
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&s_guard_mux);
+  if (count == 0 || (uint32_t)(now - window) >= 60000UL) {
+    window = now;
+    count = 0;
+    logged = false;
+  }
+  ok = count < 12;
+  if (ok) count++;
+  else if (!logged) { logged = true; log = true; }
+  portEXIT_CRITICAL(&s_guard_mux);
+  if (log) logSD("Backend: update/catalogue request limit reached (12/min), request not sent");
+  return ok;
 }

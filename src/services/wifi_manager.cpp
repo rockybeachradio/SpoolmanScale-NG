@@ -125,10 +125,25 @@ static void onStaDisconnected(arduino_event_id_t event, arduino_event_info_t inf
 // single word, so no lock either.
 static volatile uint32_t s_got_ip_count = 0;
 
+// IPv4 DNS from DHCP (or the static DNS the user set). With IPv6 enabled,
+// router advertisements (RDNSS) and stateless DHCPv6 write IPv6 DNS servers
+// into the same slots and can replace these. Kept so the IPv4 servers can be
+// put back as the primary ones.
+static IPAddress s_v4_dns1;
+static IPAddress s_v4_dns2;
+static volatile bool s_v4_dns_known = false;
+
 static void onStaGotIp(arduino_event_id_t event, arduino_event_info_t info) {
   (void)event;
   (void)info;
   s_got_ip_count = s_got_ip_count + 1;
+  IPAddress d1 = WiFi.dnsIP(0);
+  IPAddress d2 = WiFi.dnsIP(1);
+  if (d1.type() == IPv4 && (uint32_t)d1 != 0) {
+    s_v4_dns1 = d1;
+    s_v4_dns2 = (d2.type() == IPv4) ? d2 : IPAddress();
+    s_v4_dns_known = true;
+  }
 }
 
 // Static IPv4 fallback state: if static config does not yield a connected
@@ -364,7 +379,42 @@ void wifiManagerApplyNetConfig() {
   s_net_reapply_at_ms   = millis() + 450UL;
 }
 
+// Router advertisements can replace the DHCPv4 DNS servers with IPv6 ones.
+// Keep the IPv4 servers (DHCP or the static DNS) as the ones queries use.
+static void keepIpv4DnsPrimary() {
+  if (!s_v4_dns_known || WiFi.status() != WL_CONNECTED) return;
+  IPAddress cur = WiFi.dnsIP(0);
+  if (cur.type() == IPv4 && (uint32_t)cur != 0) {
+    if (cur != s_v4_dns1) {
+      s_v4_dns1 = cur;
+      IPAddress d2 = WiFi.dnsIP(1);
+      if (d2.type() == IPv4) s_v4_dns2 = d2;
+    }
+    return;
+  }
+  // Through esp-netif, which runs the change on the TCP/IP thread.
+  esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (netif) {
+    esp_netif_dns_info_t d1 = {};
+    d1.ip.type = ESP_IPADDR_TYPE_V4;
+    d1.ip.u_addr.ip4.addr = (uint32_t)s_v4_dns1;
+    esp_netif_set_dns_info(netif, ESP_NETIF_DNS_MAIN, &d1);
+    if ((uint32_t)s_v4_dns2 != 0) {
+      esp_netif_dns_info_t d2 = {};
+      d2.ip.type = ESP_IPADDR_TYPE_V4;
+      d2.ip.u_addr.ip4.addr = (uint32_t)s_v4_dns2;
+      esp_netif_set_dns_info(netif, ESP_NETIF_DNS_BACKUP, &d2);
+    }
+  }
+  static bool logged = false;
+  if (!logged) {
+    logged = true;
+    logSDf("WiFi: DNS server was %s, restored IPv4 DNS %s", cur.toString().c_str(), s_v4_dns1.toString().c_str());
+  }
+}
+
 void wifiManagerStaticFallbackTick() {
+  keepIpv4DnsPrimary();
   if (s_net_reapply_pending && (long)(millis() - s_net_reapply_at_ms) >= 0) {
     s_net_reapply_pending = false;
     if (cfg_wifi_ssid[0]) {

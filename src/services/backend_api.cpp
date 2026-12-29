@@ -1,3 +1,4 @@
+#include "services/backend_guard_rules.h"
 #include "backend_api.h"
 
 #include <ctype.h>
@@ -254,7 +255,35 @@ static uint8_t s_text_field_count = 0;
 static char s_tagapi_probed_for[96] = {0};
 static bool s_tagapi_present = false;
 
+// Temporary memory of a probe that got no usable answer. The permanent cache
+// above only keeps definite answers.
+struct ProbeBackoff {
+  char base[96] = {0};
+  uint32_t at = 0;
+  uint8_t failures = 0;
+  int code = 0;
+  bool blocked(const char* b) const {
+    return failures && strncmp(base, b, sizeof(base) - 1) == 0 &&
+           (uint32_t)(millis() - at) < backendBackoffMs(15000U, failures, 180000U);
+  }
+  void fail(const char* b, int c) {
+    if (strncmp(base, b, sizeof(base) - 1) != 0) {
+      failures = 0;
+      strncpy(base, b, sizeof(base) - 1);
+      base[sizeof(base) - 1] = '\0';
+    }
+    if (failures < 255) failures++;
+    at = millis();
+    code = c;
+  }
+  void clear() { failures = 0; base[0] = '\0'; }
+};
+static ProbeBackoff s_tagapi_backoff;
+static ProbeBackoff s_fields_backoff;
+
 void backendInvalidateExtraFieldCache() {
+  s_tagapi_backoff.clear();
+  s_fields_backoff.clear();
   s_fields_probed_for[0] = '\0';
   s_fields_mask = 0;
   s_text_field_count = 0;
@@ -285,9 +314,14 @@ static NativeProbeAnswer nativeTagsAsk(int* out_code) {
   if (strncmp(s_tagapi_probed_for, base, sizeof(s_tagapi_probed_for) - 1) == 0)
     return s_tagapi_present ? NATIVE_PROBE_PRESENT : NATIVE_PROBE_ABSENT;
 
+  if (s_tagapi_backoff.blocked(base)) {
+    if (out_code) *out_code = s_tagapi_backoff.code;
+    return NATIVE_PROBE_UNSURE;
+  }
   const int code = spoolmanHasTagApi(base);
   const NativeProbeAnswer answer = nativeProbeAnswer(code);
   if (answer == NATIVE_PROBE_UNSURE) {
+    s_tagapi_backoff.fail(base, code);
     // An unreachable server, a proxy in the way, a timeout. Caching that as a
     // no would keep the native path off for the whole session over one bad
     // moment.
@@ -295,6 +329,7 @@ static NativeProbeAnswer nativeTagsAsk(int* out_code) {
     if (out_code) *out_code = code;
     return answer;
   }
+  s_tagapi_backoff.clear();
   s_tagapi_present = (answer == NATIVE_PROBE_PRESENT);
 
   strncpy(s_tagapi_probed_for, base, sizeof(s_tagapi_probed_for) - 1);
@@ -448,6 +483,7 @@ bool backendHasExtraField(const char* key) {
     // Plain document on purpose: the field list holds a handful of
     // definitions, a few hundred bytes, and is nothing like the spool
     // inventory that needs PSRAM.
+    if (s_fields_backoff.blocked(base)) return false;
     JsonDocument doc;
     DeserializationError err = DeserializationError::Ok;
     int code = spoolmanGetSpoolFieldsJson(base, doc, 5000, &err);
@@ -465,9 +501,11 @@ bool backendHasExtraField(const char* key) {
       // Not cached: an unreachable server now says nothing about the fields,
       // and caching a "no" here would keep them off for the whole session.
       logSDf("extra fields: probe failed, code=%d err=%s", code, err.c_str());
+      s_fields_backoff.fail(base, code);
       return false;
     }
 
+    s_fields_backoff.clear();
     uint8_t mask = 0;
     s_text_field_count = 0;
     for (JsonObjectConst f : doc.as<JsonArrayConst>()) {

@@ -1,3 +1,4 @@
+#include "services/backend_http.h"
 #include "update_check.h"
 
 #include <Arduino.h>
@@ -106,6 +107,10 @@ bool s_scheduled = false;
 // someone adds would leak again. test/test_task_self_delete.py holds every self-deleting
 // task in src to this.
 static void runUpdateCheck() {
+  if (!backendExternalRequestReady()) {
+    s_result = RES_FAIL_HEAP;
+    return;
+  }
   WiFiClientSecure client;
   githubTrust(client);
   HTTPClient http;

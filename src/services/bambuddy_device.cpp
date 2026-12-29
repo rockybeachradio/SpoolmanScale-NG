@@ -1,3 +1,5 @@
+#include "services/backend_http.h"
+#include "services/backend_guard_rules.h"
 #include "bambuddy_device.h"
 
 #include <Arduino.h>
@@ -30,6 +32,8 @@ static bool          s_registered      = false;
 static unsigned long s_last_register_ms = 0;
 static unsigned long s_last_hb_ms       = 0;
 static bool          s_last_hb_ok       = false;
+static uint8_t       s_register_failures = 0;
+static uint8_t       s_hb_failures       = 0;
 static unsigned long s_last_weight_ms   = 0;
 static float         s_last_weight_g    = -9999.0f;
 static bool          s_last_stable      = false;
@@ -42,6 +46,8 @@ static char          s_reported_tag[40] = "";
 void bambuddyDeviceReset() {
   s_registered = false;
   s_last_register_ms = 0;
+  s_register_failures = 0;
+  s_hb_failures = 0;
   s_reported_tag[0] = '\0';
 }
 
@@ -126,7 +132,8 @@ void bambuddyDeviceTick() {
 
   // --- registration -------------------------------------------
   if (!s_registered) {
-    if (s_last_register_ms != 0 && millis() - s_last_register_ms < BB_REGISTER_RETRY_MS) {
+    const uint32_t reg_wait = backendBackoffMs(BB_REGISTER_RETRY_MS, s_register_failures, 180000U);
+    if (s_last_register_ms != 0 && millis() - s_last_register_ms < reg_wait) {
       return;
     }
     s_last_register_ms = millis();
@@ -134,17 +141,20 @@ void bambuddyDeviceTick() {
                                 wifiManagerLocalIP().toString().c_str(),
                                 FW_VERSION, zero_offset, cal_factor);
     if (code != 200) {
+      if (s_register_failures < 255) s_register_failures++;
       logSDf("BamBuddy: registration failed (HTTP %d), retrying in %d s",
-             code, BB_REGISTER_RETRY_MS / 1000);
+             code, (int)(backendBackoffMs(BB_REGISTER_RETRY_MS, s_register_failures, 180000U) / 1000));
       return;
     }
+    s_register_failures = 0;
     s_registered = true;
     s_last_hb_ms = millis();               // the registration counts as one
     s_last_hb_ok = true;
   }
 
   // --- heartbeat ----------------------------------------------
-  if (millis() - s_last_hb_ms >= BB_HEARTBEAT_MS) {
+  const uint32_t hb_wait = s_hb_failures ? backendBackoffMs(BB_HEARTBEAT_MS, s_hb_failures, 180000U) : BB_HEARTBEAT_MS;
+  if (millis() - s_last_hb_ms >= hb_wait) {
     s_last_hb_ms = millis();
 
     char cmd[40] = "";
@@ -164,11 +174,17 @@ void bambuddyDeviceTick() {
       // the documented way back, its own daemon does the same.
       logSD("BamBuddy: device is gone from the server, registering again");
       s_registered = false;
-      s_last_register_ms = 0;
+      // At most one registration per registration interval if the server
+      // keeps answering 404.
+      s_last_register_ms = millis() ? millis() : 1;
       return;
     }
 
     const bool ok = (code == 200);
+    // First failure doubles to 20 s, then up to three minutes.
+    if (ok) s_hb_failures = 0;
+    else if (s_hb_failures == 0) s_hb_failures = 2;
+    else if (s_hb_failures < 255) s_hb_failures++;
     if (ok != s_last_hb_ok) {
       // Only on change. A line every ten seconds would bury everything else.
       logSDf("BamBuddy: heartbeat %s (HTTP %d)", ok ? "OK" : "FAILED", code);
@@ -203,7 +219,8 @@ void bambuddyDeviceTick() {
       // the web interface distinguish a spool being placed from one that
       // is lying still.
       const bool stable = (s_win_max - s_win_min) < AUTO_WEIGHT_THRESH_G;
-      if (bbWeightReportDue(scale_weight_g, s_last_weight_g, stable, s_last_stable)) {
+      if (!s_hb_failures && bbWeightReportDue(scale_weight_g, s_last_weight_g, stable, s_last_stable) &&
+          backendExternalHeapReady(backendUrlIsHttps(base))) {
         bbScaleReading(base, key, scale_weight_g, stable, scaleHardwareReadRaw());
         s_last_weight_g = scale_weight_g;
         s_last_stable   = stable;

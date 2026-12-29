@@ -13,9 +13,11 @@ source = r"""
 int main() {
   const uint32_t MIN = 60000, FAST = 4000;
 
-  // The first five minutes stay as they were.
-  assert(recheckPacedGap(0, FAST) == FAST);
-  assert(recheckPacedGap(5 * MIN - 1, FAST) == FAST);
+  // The first minute every 8 s, then every 30 s until minute five.
+  assert(recheckPacedGap(0, FAST) == 8000);
+  assert(recheckPacedGap(MIN - 1, FAST) == 8000);
+  assert(recheckPacedGap(MIN, FAST) == 30000);
+  assert(recheckPacedGap(5 * MIN - 1, FAST) == 30000);
   assert(recheckPhase(5 * MIN - 1) == RECHECK_PHASE_FAST);
 
   // Then once a minute.
@@ -33,7 +35,7 @@ int main() {
   assert(recheckPacedGap(MIN, 32000) == 32000);
   assert(recheckPacedGap(10 * MIN, 120000) == 120000);
 
-  // What a forgotten tag costs at most: 75 + 115 questions, a day of the old
+  // What a forgotten tag costs at most: about 15 + 115 questions, a day of the old
   // pace was 21,600.
   uint32_t asked = 0, t = 0;
   while (true) {
@@ -42,7 +44,7 @@ int main() {
     t += gap;
     asked++;
   }
-  assert(asked >= 180 && asked <= 195);
+  assert(asked >= 125 && asked <= 135);
   return 0;
 }
 """

@@ -1,3 +1,5 @@
+#include "services/backend_http.h"
+#include "services/backend.h"
 #include "ams_presence.h"
 
 #include <Arduino.h>
@@ -70,6 +72,7 @@ void amsPresenceTick() {
   }
   if (now - s_last_ms < amsPresenceWaitMs(s_misses)) return;
   s_last_ms = now;
+  if (!backendExternalHeapReady(backendUrlIsHttps(backendBaseUrl()))) return;
 
   // The printer id survives between passes: it changes when somebody adds or
   // removes a printer, not on a timer, and looking it up again every time

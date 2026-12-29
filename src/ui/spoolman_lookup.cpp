@@ -1,3 +1,4 @@
+#include "services/backend_http.h"
 #include <strings.h>
 #include "spoolman_lookup.h"
 #include "spoolman_lookup_internal.h"
@@ -901,7 +902,10 @@ bool spoolmanTagResolvesAt(const char* base, const char* query, bool* out_unansw
     }
   }
   if (out_unanswered) {
-    *out_unanswered = !hit && (serverReachIsNetworkFailure(code) ||
+    // Any failed answer backs off: a server error, a parse error, low memory
+    // and a request the limiter did not send are not "unknown tag".
+    *out_unanswered = !hit && ((code != 200 && code != BACKEND_NOT_SUPPORTED) ||
+                               (code == 200 && err) ||
                                serverRefusalCount() != refusals_before);
   }
   return hit;
@@ -978,6 +982,9 @@ void spoolmanRecheckTick() {
     // FilaMan keeps one "list stopped short" flag for everything off the loop:
     // a probe beside a list on the other core could set it for that list.
     if (backendListBusy()) return;
+
+    // Before the capability probe below, which itself may reach the server.
+    if (!backendBackgroundReady()) { s_recheck_end_ms = millis() | 1; return; }
 
     // Asked on the loop, where it may still reach the server once: the probe
     // task then only reads what is cached.

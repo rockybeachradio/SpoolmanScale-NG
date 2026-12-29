@@ -1,3 +1,4 @@
+#include "services/backend_guard_rules.h"
 #include "app_loop.h"
 
 #include <Arduino.h>
@@ -1909,11 +1910,24 @@ void appLoop() {
   perfSection("netsvc");
   if (wifi_ok) {
     static unsigned long last_sm_check_ms = 0;
-    if (millis() - last_sm_check_ms >= 30000 && !isSpoolFlowIdInputOpen()) {
+    static uint8_t health_failures = 0;
+    static uint32_t health_gen = 0;
+    if (health_gen != backendGeneration()) {
+      health_gen = backendGeneration();
+      health_failures = 0;
+    }
+    const uint32_t health_wait = backendBackoffMs(30000U, health_failures, 180000U);
+    if (millis() - last_sm_check_ms >= health_wait && !isSpoolFlowIdInputOpen() &&
+        !backendExternalHeapReady(backendUrlIsHttps(backendBaseUrl()))) {
+      // Low memory says nothing about the server: keep the state and ask later.
+      last_sm_check_ms = millis();
+    } else if (millis() - last_sm_check_ms >= health_wait && !isSpoolFlowIdInputOpen()) {
       last_sm_check_ms = millis();
       int code = backendGetHealthCode(backendBaseUrl(), 3000);
       bool was_reachable = sm_reachable;
       sm_reachable = (code == 200);
+      if (sm_reachable) health_failures = 0;
+      else if (health_failures < 255) health_failures++;
       if (sm_reachable != was_reachable) updateHeaderStatus();
       if (sm_reachable && !was_reachable) serverReachRestored();
       if (!sm_reachable && was_reachable) serverReachLost();
@@ -1942,11 +1956,21 @@ void appLoop() {
   if (wifi_ok && backendIsFilaMan() && filamanDeviceToken()[0]) {
     static unsigned long last_hb_ms = 0;
     static bool last_hb_ok = false;
-    if (last_hb_ms == 0 || millis() - last_hb_ms >= 60000) {
+    static uint8_t hb_failures = 0;
+    static uint32_t hb_gen = 0;
+    if (hb_gen != backendGeneration()) { hb_gen = backendGeneration(); hb_failures = 0; }
+    // The first failed heartbeat is retried after the usual minute, then
+    // after two and at most three minutes: FilaMan marks a device offline
+    // after 180 s.
+    const uint32_t hb_wait = hb_failures <= 1 ? 60000U
+                             : backendBackoffMs(60000U, hb_failures, 180000U);
+    if (last_hb_ms == 0 || millis() - last_hb_ms >= hb_wait) {
       last_hb_ms = millis();
       int code = filamanHeartbeat(backendBaseUrl(), filamanDeviceToken(),
                                   wifiManagerLocalIP().toString().c_str(), 4000);
       bool ok = (code == 200);
+      if (ok) hb_failures = 0;
+      else if (hb_failures < 255) hb_failures++;
       // Only log on change, a line every minute would drown the log.
       if (ok != last_hb_ok) {
         logSDf("FilaMan: heartbeat %s (HTTP %d)", ok ? "OK" : "FAILED", code);

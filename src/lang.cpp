@@ -643,7 +643,7 @@ const char* const STRINGS[][3] = {
   { "Ja, alles löschen",     "Yes, erase everything", "Oui, tout effacer" },  // STR_FACTORY_RESET_CONFIRM
   { "Neu / Kopie",           "New / Copy",            "Nouveau / Copie" },  // STR_BTN_COPY_SPOOL
   { "Spule kopieren",        "Copy spool",            "Copier la bobine" },  // STR_COPY_TITLE
-  { "Spoolman-ID eingeben",  "Enter Spoolman ID",     "Saisir l'ID Spoolman" },  // STR_COPY_ID_BTN
+  { "Per Spulen-ID verknüpfen", "Link by Spool ID",   "Lier par ID de bobine" },  // STR_COPY_ID_BTN
   { "Aktive Spulen",         "Active spools",         "Bobines actives" },  // STR_COPY_ACTIVE_BTN
   { "Archivierte Spulen",    "Archived spools",       "Bobines archivées" },  // STR_COPY_ARCHIVED_BTN
   { "Neue Spule anlegen?",   "Create new spool?",     "Créer une bobine ?" },  // STR_COPY_CONFIRM_TITLE

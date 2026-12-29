@@ -1,3 +1,4 @@
+#include "services/backend_guard_rules.h"
 #include "filaman_api.h"
 #include "services/ams_hotend.h"
 #include "services/backend_http.h"
@@ -118,10 +119,24 @@ static int           s_loc_id[FILAMAN_LOC_MAX];
 static char          s_loc_name[FILAMAN_LOC_MAX][FILAMAN_LOC_NAME_LEN];
 static int           s_loc_count = 0;
 static unsigned long s_loc_fetched_ms = 0;
+// True once a fetch succeeded, also when the server has no locations at all.
+// s_loc_count > 0 used to stand in for this, so an empty list was never
+// cached and every spool read or tag recheck fetched the locations again.
+static bool          s_loc_valid = false;
+// Last failed attempt, so a server that does not answer is not asked again
+// on every recheck (each failure can hold the request for the timeout).
+static unsigned long s_loc_failed_ms = 0;
+static bool          s_loc_failed = false;
+static uint32_t      s_loc_retry_ms = 15000UL;
+static uint8_t       s_loc_failures = 0;
 
 void filamanForgetLocations() {
   s_loc_count = 0;
   s_loc_fetched_ms = 0;
+  s_loc_valid = false;
+  s_loc_failed = false;
+  s_loc_failures = 0;
+  s_loc_retry_ms = 15000UL;
 }
 
 static const char* locationNameById(int id) {
@@ -144,24 +159,40 @@ static int locationIdByName(const char* name) {
 // matters when a name could not be resolved and the cache may be stale.
 static bool fetchLocations(const char* base_url, const char* api_key, bool force) {
   if (!hasBaseUrl(base_url)) return false;
-  if (!force && s_loc_count > 0 &&
+  // Even a forced refresh keeps a result obtained a moment ago.
+  if (force && s_loc_valid && (millis() - s_loc_fetched_ms) < 10000UL) return true;
+  if (!force && s_loc_valid &&
       (millis() - s_loc_fetched_ms) < FILAMAN_LOC_TTL_MS) return true;
   // A worker loading the inventory on the other core keeps the names it
   // finds, however old: refilling the table under the loop, which reads it
   // for the location popup, would hand it half a list. The loop refreshes it.
-  if (!force && s_loc_count > 0 && !onLoopTask()) return true;
+  if (!force && s_loc_valid && !onLoopTask()) return true;
+  // Failures are remembered for every caller: 15 s, doubling up to 3 min.
+  if (s_loc_failed && (millis() - s_loc_failed_ms) < s_loc_retry_ms) return s_loc_valid;
 
   BackendHttp http;
   http.begin(String(base_url) + "/api/v1/locations?page_size=" + FILAMAN_LOC_MAX);
   http.setTimeout(6000);
   addApiKey(http, api_key);
-  if (http.GET() != 200) { http.end(); return false; }
+  if (http.GET() != 200) {
+    http.end();
+        s_loc_failed = true;
+    s_loc_failed_ms = millis();
+    if (s_loc_failures < 255) s_loc_failures++;
+    s_loc_retry_ms = backendBackoffMs(15000U, s_loc_failures, 180000U);
+    return false;
+  }
 
-  JsonDocument doc;
+  SpiRamAllocator loc_alloc;
+  JsonDocument doc(&loc_alloc);
   DeserializationError err = deserializeJson(doc, http.getStream());
   http.end();
   if (err) {
     logSDf("FilaMan: location list parse error: %s", err.c_str());
+        s_loc_failed = true;
+    s_loc_failed_ms = millis();
+    if (s_loc_failures < 255) s_loc_failures++;
+    s_loc_retry_ms = backendBackoffMs(15000U, s_loc_failures, 180000U);
     return false;
   }
 
@@ -179,6 +210,9 @@ static bool fetchLocations(const char* base_url, const char* api_key, bool force
     if (s_loc_id[s_loc_count] > 0 && s_loc_name[s_loc_count][0]) s_loc_count++;
   }
   s_loc_fetched_ms = millis();
+  s_loc_valid = true;
+  s_loc_failed = false;
+  s_loc_failures = 0;
   if (total > s_loc_count) {
     // Truncation must not be silent: a location past the cut cannot be
     // resolved and would be refused on write.
@@ -994,9 +1028,14 @@ int filamanPatchRfidUid2(const char* base_url, const char* api_key, int spool_id
 static char s_slot2_probed_for[96] = {0};
 static bool s_slot2_present = false;
 
+static uint32_t s_slot2_try_ms = 0;
+static uint8_t  s_slot2_unclear = 0;
+static int      s_slot2_last_unclear_code = 0;
+
 void filamanForgetRfidSlot2() {
   s_slot2_probed_for[0] = '\0';
   s_slot2_present = false;
+  s_slot2_unclear = 0;
 }
 
 bool filamanRfidSlot2Known(const char* base_url) {
@@ -1008,7 +1047,27 @@ bool filamanRfidSlot2Known(const char* base_url) {
 // unanswered probe can pass on why. 0 when the answer came from the cache.
 static int s_slot2_probe_code = 0;
 
+static bool filamanHasRfidSlot2Now(const char* base_url, const char* api_key,
+                         uint32_t timeout_ms);
 bool filamanHasRfidSlot2(const char* base_url, const char* api_key,
+                         uint32_t timeout_ms) {
+  if (hasBaseUrl(base_url) && strncmp(s_slot2_probed_for, base_url, sizeof(s_slot2_probed_for) - 1) != 0 &&
+      s_slot2_unclear &&
+      (uint32_t)(millis() - s_slot2_try_ms) < backendBackoffMs(15000U, s_slot2_unclear, 180000U)) {
+    s_slot2_probe_code = s_slot2_last_unclear_code;
+    return false;
+  }
+  const bool answer = filamanHasRfidSlot2Now(base_url, api_key, timeout_ms);
+  if (hasBaseUrl(base_url) && strncmp(s_slot2_probed_for, base_url, sizeof(s_slot2_probed_for) - 1) != 0) {
+    if (s_slot2_unclear < 255) s_slot2_unclear++;
+    s_slot2_try_ms = millis();
+    s_slot2_last_unclear_code = s_slot2_probe_code;
+  } else {
+    s_slot2_unclear = 0;
+  }
+  return answer;
+}
+static bool filamanHasRfidSlot2Now(const char* base_url, const char* api_key,
                          uint32_t timeout_ms) {
   s_slot2_probe_code = 0;
   if (!hasBaseUrl(base_url)) return false;
@@ -1539,9 +1598,9 @@ int filamanGetLocationsJson(const char* base_url, const char* api_key,
   if (out_err) *out_err = DeserializationError::Ok;
   if (!hasBaseUrl(base_url)) return -1;
 
-  // Always fresh here: the picker is exactly where a location just added in
-  // the browser should show up.
-  if (!fetchLocations(base_url, api_key, true)) return -2;
+  // Fresh within the cache TTL. Forcing every call made each open of the
+  // picker a backend request, and an empty list was fetched again anyway.
+  if (!fetchLocations(base_url, api_key, false)) return -2;
 
   // Spoolman answers with a plain array of names, so that is what the picker
   // gets. The ids stay in the cache for the write direction.
@@ -1606,8 +1665,9 @@ int filamanGetSpoolJson(const char* base_url, const char* api_key, int spool_id,
   }
 
   // Warms the location cache so mapSpool can turn location_id into a name.
-  // Cheap: at most one extra request every five minutes.
-  fetchLocations(base_url, api_key, false);
+  // Cheap: at most one extra request every five minutes, and none if the
+  // spool has no location.
+  if ((raw["location_id"] | 0) > 0) fetchLocations(base_url, api_key, false);
 
   out_doc.clear();
   mapSpool(raw.as<JsonObjectConst>(), out_doc.to<JsonObject>());
@@ -1666,9 +1726,6 @@ int filamanGetSpoolListJson(const char* base_url, const char* api_key,
 
   out_doc.clear();
   JsonArray dst = out_doc.to<JsonArray>();
-
-  // Warms the location cache so mapSpool can turn location_id into a name.
-  fetchLocations(base_url, api_key, false);
 
   int page = 1;
   int fetched = 0;
@@ -1737,6 +1794,14 @@ int filamanGetSpoolListJson(const char* base_url, const char* api_key,
                                                  : raw["items"].as<JsonArrayConst>();
     if (total < 0) total = raw["total"] | (int)items.size();
 
+    // Locations are only needed to name a spool's location. An unknown tag
+    // (empty answer) or spools without a location need no location request.
+    for (JsonVariantConst v : items) {
+      if ((v["location_id"] | 0) > 0) {
+        fetchLocations(base_url, api_key, false);
+        break;
+      }
+    }
     for (JsonVariantConst v : items) {
       mapSpool(v.as<JsonObjectConst>(), dst.add<JsonObject>());
     }

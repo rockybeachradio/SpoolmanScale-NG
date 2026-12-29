@@ -37,6 +37,10 @@ inline uint32_t recheckPacedGap(uint32_t quiet_ms, uint32_t gap_ms) {
   switch (recheckPhase(quiet_ms)) {
     case RECHECK_PHASE_OVER: return RECHECK_STOPPED;
     case RECHECK_PHASE_SLOW: return gap_ms > RECHECK_SLOW_GAP_MS ? gap_ms : RECHECK_SLOW_GAP_MS;
-    default:                 return gap_ms;
+    default: {
+      // First minute every 8 s, the next four every 30 s.
+      const uint32_t floor_ms = quiet_ms < 60000UL ? 8000UL : 30000UL;
+      return gap_ms > floor_ms ? gap_ms : floor_ms;
+    }
   }
 }

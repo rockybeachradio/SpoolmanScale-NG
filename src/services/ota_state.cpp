@@ -41,14 +41,17 @@ void otaPrefsLoad() {
   if (s_ota_prefs_loaded) return;
   s_ota_prefs_loaded = true;
   g_upd_auto_install = prefsGetBool("upd_autoinst", false);
+  g_upd_autocheck = prefsGetBool("upd_check", true);
   const int d = prefsGetInt("upd_days", 0x7F);
   g_upd_sched_days = (d >= 0 && d <= 0x7F) ? (uint8_t)d : 0x7F;
   const int m = prefsGetInt("upd_time", 180);
   g_upd_sched_min = (m >= 0 && m < 1440) ? (uint16_t)m : 180;
 }
 
-void otaPrefsSave(bool auto_install, uint8_t days, uint16_t minutes) {
+void otaPrefsSave(bool auto_install, uint8_t days, uint16_t minutes, bool auto_check) {
   s_ota_prefs_loaded = true;
+  g_upd_autocheck = auto_check;
+  prefsPutBool("upd_check", g_upd_autocheck);
   g_upd_auto_install = auto_install;
   g_upd_sched_days   = (uint8_t)(days & 0x7F);
   g_upd_sched_min    = (minutes < 1440) ? minutes : 180;

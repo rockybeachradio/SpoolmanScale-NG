@@ -45,12 +45,19 @@
 // The handshake is bounded: the client's own default is 120 s, so a server
 // that took the connection and then said nothing held a request - and the
 // screen waiting on it - for two minutes. One takes about 0.6 s here.
-#define BACKEND_TLS_HANDSHAKE_S  10
+#define BACKEND_TLS_HANDSHAKE_S  5
 
 class BackendTls : public WiFiClientSecure {
   using Base = WiFiClientSecure;
  public:
   BackendTls() { setHandshakeTimeout(BACKEND_TLS_HANDSHAKE_S); }
+  // Prefer an IPv4 address. Since IPv6 is enabled, Network.hostByName() asks
+  // for AAAA first whenever the station has a global IPv6 address, and a
+  // dual-stack name behind a proxy that is only reachable over IPv4 then
+  // connects to an address that does not answer. The host name is still
+  // passed on, so SNI and certificate checks stay on the name.
+  int connect(const char *host, uint16_t port, int32_t timeout) override;
+  int connect(const char *host, uint16_t port) override;
   int read(uint8_t* buf, size_t size) override {
     const int r = Base::read(buf, size);
     return (r < 0 && _connected) ? 0 : r;
@@ -152,6 +159,18 @@ class BackendHttp : private BackendTlsHolder, public HTTPClient {
  public:
   ~BackendHttp();
   bool begin(const String& url);
+  // Every request passes the global guard: rate limit, heap floor and the
+  // pause after repeated failures. A refused request fails at once.
+  int GET();
+  int POST(uint8_t* payload, size_t size);
+  int POST(String payload) { return POST((uint8_t*)payload.c_str(), payload.length()); }
+  int PATCH(uint8_t* payload, size_t size);
+  int PATCH(String payload) { return PATCH((uint8_t*)payload.c_str(), payload.length()); }
+  int PUT(uint8_t* payload, size_t size);
+  int PUT(String payload) { return PUT((uint8_t*)payload.c_str(), payload.length()); }
+  int sendRequest(const char* type, uint8_t* payload = NULL, size_t size = 0);
+  int sendRequest(const char* type, String payload) { return sendRequest(type, (uint8_t*)payload.c_str(), payload.length()); }
+  int sendRequest(const char* type, Stream* stream, size_t size = 0);
   bool begin(const char* url) { return begin(String(url)); }
   // The body, chunking undone where the server chunked it. Hides
   // HTTPClient's own, which hands out the raw socket either way.
@@ -168,6 +187,13 @@ class BackendHttp : private BackendTlsHolder, public HTTPClient {
   // connection of its own costs, and must not move the kept one elsewhere.
   void noPool() { no_pool_ = true; }
  private:
+  bool beginInner(const String& url);
+  int guardBefore(const char* type);
+  int guardAfter(int code);
+  uint32_t guard_key_ = 0;
+  int guard_refused_ = 0;
+  bool guard_tls_ = false;
+  bool guard_write_ = false;
   void newAnswer();
   void noteRefusal();
   void settle();
@@ -223,3 +249,12 @@ void backendConnTick();
 // Closes the kept connection, e.g. when the address or the certificate
 // setting changes.
 void backendConnClose();
+
+// For periodic, non-essential work: false while the heap is low or the server
+// is in a failure pause. Logs a low-heap episode once.
+bool backendBackgroundReady(const char* url = nullptr);
+// Explicit firmware update checks and other HTTPS downloads outside BackendHttp.
+bool backendExternalHeapReady(bool tls = true);
+void backendGuardLoopStart();
+uint32_t backendWriteSequence();
+bool backendExternalRequestReady();
