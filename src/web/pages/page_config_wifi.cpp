@@ -5,6 +5,7 @@
 #include <WebServer.h>
 #include <string.h>
 
+#include "app/app_state.h"
 #include "app_config.h"
 #include "hardware/sd_logger.h"
 #include "services/app_settings.h"
@@ -249,6 +250,81 @@ String configWifiCard() {
   h += F(";wfSet(JSON.parse(");
   h += jsStr(stateJson().c_str());
   h += F("));if(wfD.scan==='none')wfScan();</script>");
+
+  // ---- IPv4 / IPv6 Network configuration card ----
+  WifiNetConfig nc{};
+  wifiNetConfigLoad(&nc);
+  const String curIp   = wifiManagerLocalIP().toString();
+  const String curMask = wifiManagerSubnetMask().toString();
+  const String curGw   = wifiManagerGatewayIP().toString();
+  const String curD1   = wifiManagerDNSIP().toString();
+  const String curD2   = wifiManagerDNS2IP().toString();
+  const String ipv6    = wifiManagerIPv6Addresses();
+  const char *valIp    = nc.ip[0]   ? nc.ip   : (wifi_ok ? curIp.c_str()   : "");
+  const char *valMask  = nc.mask[0] ? nc.mask : (wifi_ok ? curMask.c_str() : "255.255.255.0");
+  const char *valGw    = nc.gw[0]   ? nc.gw   : (wifi_ok ? curGw.c_str()   : "");
+  const char *valD1    = nc.dns1[0] ? nc.dns1 : (wifi_ok ? curD1.c_str()   : "");
+  const char *valD2    = nc.dns2[0] ? nc.dns2 : (wifi_ok && curD2 != "0.0.0.0" ? curD2.c_str() : "");
+
+  h += F("<div class='card wide' id='net-card'><h2>");
+  h += (g_lang == LANG_DE ? "Netzwerk (IPv4 / IPv6)" : g_lang == LANG_FR ? "Réseau (IPv4 / IPv6)" : "Network (IPv4 / IPv6)");
+  h += F("</h2>");
+  if (wifiNetDhcpFallbackActive()) {
+    h += F("<div style='margin-bottom:12px;padding:10px 14px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn);font-size:13px'>");
+    if (g_lang == LANG_DE)      h += F("Statische IPv4-Konfiguration war nicht erreichbar — für diese Sitzung wurde automatisch auf DHCP zurückgefallen.");
+    else if (g_lang == LANG_FR) h += F("IPv4 statique injoignable — bascule automatique vers DHCP pour cette session.");
+    else                        h += F("Static IPv4 failed within 60 s — automatically fell back to DHCP for this session.");
+    h += F("</div>");
+  }
+  h += F("<div class='rows' style='margin-bottom:14px'>"
+         "<div class='row'><span class='k'>IPv4</span><span class='v mono'>");
+  h += htmlEsc(wifi_ok ? curIp.c_str() : "-");
+  h += F("</span></div><div class='row'><span class='k'>");
+  h += (g_lang == LANG_DE ? "Subnetzmaske / Gateway" : g_lang == LANG_FR ? "Masque / Passerelle" : "Subnet / Gateway");
+  h += F("</span><span class='v mono'>");
+  h += htmlEsc(wifi_ok ? (curMask + " / " + curGw).c_str() : "-");
+  h += F("</span></div><div class='row'><span class='k'>IPv6 (SLAAC / Link-Local)</span><span class='v mono' style='word-break:break-all'>");
+  h += htmlEsc(ipv6.length() ? ipv6.c_str() : "-");
+  h += F("</span></div><div class='row' style='align-items:center'><span class='k'>DHCP (IPv4)</span>"
+         "<span class='v'><label class='switch'><input type='checkbox' id='net-dhcp'");
+  if (nc.dhcp) h += F(" checked");
+  h += F("><i></i></label></span></div></div>"
+         "<div id='net-static' style='display:");
+  h += (nc.dhcp ? "none" : "block");
+  h += F("'><div class='grid' style='margin-bottom:12px'>"
+         "<div class='field'><label>IPv4</label><input id='net-ip' type='text' maxlength='15' placeholder='192.168.1.50' value='");
+  h += htmlEsc(valIp);
+  h += F("'></div><div class='field'><label>");
+  h += (g_lang == LANG_DE ? "Subnetzmaske" : g_lang == LANG_FR ? "Masque de sous-réseau" : "Subnet mask");
+  h += F("</label><input id='net-mask' type='text' maxlength='15' placeholder='255.255.255.0' value='");
+  h += htmlEsc(valMask);
+  h += F("'></div><div class='field'><label>Gateway</label><input id='net-gw' type='text' maxlength='15' placeholder='192.168.1.1' value='");
+  h += htmlEsc(valGw);
+  h += F("'></div><div class='field'><label>DNS 1</label><input id='net-d1' type='text' maxlength='15' placeholder='1.1.1.1' value='");
+  h += htmlEsc(valD1);
+  h += F("'></div><div class='field'><label>DNS 2</label><input id='net-d2' type='text' maxlength='15' placeholder='8.8.8.8' value='");
+  h += htmlEsc(valD2);
+  h += F("'></div></div></div>"
+         "<div class='inrow'><button type='button' id='net-save'>");
+  h += (g_lang == LANG_DE ? "Netzwerk speichern & anwenden" : g_lang == LANG_FR ? "Enregistrer et appliquer" : "Save & Apply");
+  h += F("</button><span class='msg' id='net-msg'></span></div>"
+         "<p class='hint' style='margin-top:8px'>");
+  if (g_lang == LANG_DE)      h += F("Bei statischer IPv4 fällt die Waage nach 60 s ohne Verbindung automatisch auf DHCP zurück. IPv6 ist schreibgeschützt (SLAAC).");
+  else if (g_lang == LANG_FR) h += F("En IPv4 statique, retour automatique en DHCP après 60 s sans connexion. IPv6 en lecture seule (SLAAC).");
+  else                        h += F("In static IPv4 mode, the scale automatically falls back to DHCP if it cannot connect within 60 s. IPv6 is read-only (SLAAC).");
+  h += F("</p></div><script>"
+         "(function(){const cb=$('net-dhcp'),box=$('net-static'),btn=$('net-save');"
+         "if(cb&&box)cb.addEventListener('change',()=>{box.style.display=cb.checked?'none':'block';});"
+         "if(btn)btn.addEventListener('click',()=>{"
+         "const p={dhcp:!!(cb&&cb.checked),ip:($('net-ip')||{}).value||'',mask:($('net-mask')||{}).value||'',"
+         "gw:($('net-gw')||{}).value||'',dns1:($('net-d1')||{}).value||'',dns2:($('net-d2')||{}).value||''};"
+         "btn.disabled=true;"
+         "post('/api/wifi/net',JSON.stringify(p)).then(r=>{"
+         "btn.disabled=false;"
+         "if(!r.ok){flash('net-msg',(r.d&&r.d.error)?r.d.error:WS.err,true,5000);return;}"
+         "flash('net-msg',WS.ok,false,5000);"
+         "});});})();"
+         "</script>");
   return h;
 }
 
@@ -316,5 +392,29 @@ void configWifiRoutes(WebServer &srv) {
   srv.on("/api/wifi/prefer", HTTP_POST, [&srv]() {
     if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
     handlePrefer(srv);
+  });
+  srv.on("/api/wifi/net", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_SETTINGS))) return;
+    JsonDocument doc;
+    if (deserializeJson(doc, srv.arg("plain")) != DeserializationError::Ok) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+      return;
+    }
+    WifiNetConfig nc{};
+    nc.dhcp = doc["dhcp"] | true;
+    snprintf(nc.ip,   sizeof(nc.ip),   "%s", (const char*)(doc["ip"]   | ""));
+    snprintf(nc.mask, sizeof(nc.mask), "%s", (const char*)(doc["mask"] | ""));
+    snprintf(nc.gw,   sizeof(nc.gw),   "%s", (const char*)(doc["gw"]   | ""));
+    snprintf(nc.dns1, sizeof(nc.dns1), "%s", (const char*)(doc["dns1"] | ""));
+    snprintf(nc.dns2, sizeof(nc.dns2), "%s", (const char*)(doc["dns2"] | ""));
+    String err;
+    if (!wifiNetConfigSave(nc, &err)) {
+      srv.send(400, "application/json", String("{\"ok\":false,\"error\":\"") + jsonEsc(err.c_str()) + "\"}");
+      return;
+    }
+    logSDf("Web: IPv4 config saved (dhcp=%d ip=%s mask=%s gw=%s)",
+           nc.dhcp ? 1 : 0, nc.ip, nc.mask, nc.gw);
+    wifiManagerApplyNetConfig();
+    srv.send(200, "application/json", "{\"ok\":true}");
   });
 }

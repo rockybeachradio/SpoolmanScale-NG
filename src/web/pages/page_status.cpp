@@ -524,16 +524,7 @@ static String body() {
   }
   h += F("</div>");
 
-  // ---- device -----------------------------------------------------------
-  h += F("<div class='card wide'><h2>");
-  h += T(STR_W_C_DEVICE);
-  h += F("</h2><button class='quiet' onclick='doRestart()' data-ic='pw'>");
-  h += T(STR_W_RESTART);
-  h += F("</button><p class='note'>");
-  h += T(STR_W_RESTART_NOTE);
-  h += F("</p></div></div>");
-
-  h += webShellRestartUi();
+  h += F("</div>");
 
   // Two seconds, and only while the tab is in front. A status page left
   // open in a background tab would otherwise poll the scale all day for

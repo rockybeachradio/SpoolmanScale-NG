@@ -112,6 +112,17 @@ static JsonDocument   s_filter;
 static JsonDocument   s_filter2;
 
 bool lookupPending()  { return s_pending; }
+
+bool lookupUiChecking() {
+  if (s_pending) return true;
+  if (!tag_present || sm_found || sm_archived) return false;
+  // Nothing will be asked: show the unknown-tag verdict rather than checking.
+  if (!wifi_ok || !backendIsConfigured()) return false;
+  // Set by the scan once querySpoolman() has been called for this placement.
+  // Empty means the tag is still being read, or the lookup has not started.
+  if (spoolman_queried_uid[0]) return false;
+  return true;
+}
 bool lookupScanBusy() { return s_run != RUN_NONE || s_want != WANT_NONE; }
 
 void lookupPaintSearching() {

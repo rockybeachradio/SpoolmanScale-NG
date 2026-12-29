@@ -89,3 +89,25 @@ String wifiManagerMacAddress();
 // The exact spelling is load bearing. BamBuddy has devices registered under
 // this string, so a changed format would register a second one beside them.
 const char* wifiManagerDeviceId();
+
+// IPv4 DHCP / static configuration (NVS namespace "spoolscale", auto-included
+// in JSON backup/restore). Static mode falls back to DHCP for the current
+// session if WiFi does not connect within 60 s.
+struct WifiNetConfig {
+  bool dhcp;
+  char ip[16];
+  char mask[16];
+  char gw[16];
+  char dns1[16];
+  char dns2[16];
+};
+
+void      wifiNetConfigLoad(WifiNetConfig *out);
+bool      wifiNetConfigValidate(const WifiNetConfig &cfg, String *err);
+bool      wifiNetConfigSave(const WifiNetConfig &cfg, String *err);
+bool      wifiNetDhcpFallbackActive();
+void      wifiManagerApplyNetConfig();
+void      wifiManagerStaticFallbackTick();
+IPAddress wifiManagerSubnetMask();
+IPAddress wifiManagerDNS2IP();
+String    wifiManagerIPv6Addresses();

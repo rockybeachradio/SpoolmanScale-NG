@@ -1,6 +1,12 @@
 #include "wifi_manager.h"
 
 #include <WiFi.h>
+#include <esp_netif.h>
+#include <lwip/ip6_addr.h>
+
+#include "app/app_state.h"
+#include "hardware/sd_logger.h"
+#include "services/prefs_store.h"
 
 #include "services/device_name.h"
 #include "services/mdns_service.h"
@@ -125,6 +131,14 @@ static void onStaGotIp(arduino_event_id_t event, arduino_event_info_t info) {
   s_got_ip_count = s_got_ip_count + 1;
 }
 
+// Static IPv4 fallback state: if static config does not yield a connected
+// link within 60 s, fall back to DHCP for this session so the user cannot
+// lock themselves out.
+static bool          s_dhcp_fallback_active = false;
+static unsigned long s_static_armed_ms      = 0;
+static bool          s_net_reapply_pending  = false;
+static unsigned long s_net_reapply_at_ms    = 0;
+
 void wifiManagerBegin(const char* ssid, const char* password,
                       int32_t channel, const uint8_t* bssid) {
   static bool event_registered = false;
@@ -153,6 +167,23 @@ void wifiManagerBegin(const char* ssid, const char* password,
   // long as it is up (ESP-IDF coexistence).
   WiFi.setSleep(false);
 #endif
+  WiFi.enableIPv6();
+  WifiNetConfig net{};
+  wifiNetConfigLoad(&net);
+  if (!net.dhcp && !s_dhcp_fallback_active && wifiNetConfigValidate(net, nullptr)) {
+    IPAddress ip, mask, gw, d1, d2;
+    ip.fromString(net.ip);
+    mask.fromString(net.mask);
+    if (net.gw[0])   gw.fromString(net.gw);
+    if (net.dns1[0]) d1.fromString(net.dns1);
+    if (net.dns2[0]) d2.fromString(net.dns2);
+    WiFi.config(ip, gw, mask, d1, d2);
+    s_static_armed_ms = millis() ? millis() : 1;
+    logSDf("WiFi: static IPv4 %s mask %s gw %s", net.ip, net.mask, net.gw[0] ? net.gw : "-");
+  } else {
+    WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE);
+    s_static_armed_ms = 0;
+  }
   WiFi.begin(ssid, password, channel, bssid);
 }
 
@@ -256,4 +287,131 @@ const char* wifiManagerDeviceId() {
              b[0], b[1], b[2], b[3], b[4], b[5]);
   }
   return id;
+}
+
+static bool isValidSubnetMask(const IPAddress &m) {
+  const uint32_t v = ((uint32_t)m[0] << 24) | ((uint32_t)m[1] << 16) |
+                     ((uint32_t)m[2] << 8)  | (uint32_t)m[3];
+  if (v == 0 || v == 0xFFFFFFFFu) return false;
+  const uint32_t inv = ~v;
+  return (inv & (inv + 1u)) == 0;
+}
+
+void wifiNetConfigLoad(WifiNetConfig *out) {
+  if (!out) return;
+  memset(out, 0, sizeof(*out));
+  out->dhcp = prefsGetBool("net_dhcp", true);
+  snprintf(out->ip,   sizeof(out->ip),   "%s", prefsGetString("net_ip",   "").c_str());
+  snprintf(out->mask, sizeof(out->mask), "%s", prefsGetString("net_mask", "").c_str());
+  snprintf(out->gw,   sizeof(out->gw),   "%s", prefsGetString("net_gw",   "").c_str());
+  snprintf(out->dns1, sizeof(out->dns1), "%s", prefsGetString("net_dns1", "").c_str());
+  snprintf(out->dns2, sizeof(out->dns2), "%s", prefsGetString("net_dns2", "").c_str());
+}
+
+bool wifiNetConfigValidate(const WifiNetConfig &cfg, String *err) {
+  if (cfg.dhcp) return true;
+  IPAddress ip, mask, gw, d1, d2;
+  if (!cfg.ip[0] || !ip.fromString(cfg.ip) || ip == IPAddress(0, 0, 0, 0)) {
+    if (err) *err = "Invalid IPv4 address";
+    return false;
+  }
+  if (!cfg.mask[0] || !mask.fromString(cfg.mask) || !isValidSubnetMask(mask)) {
+    if (err) *err = "Invalid subnet mask";
+    return false;
+  }
+  if (cfg.gw[0]) {
+    if (!gw.fromString(cfg.gw) || gw == IPAddress(0, 0, 0, 0)) {
+      if (err) *err = "Invalid gateway address";
+      return false;
+    }
+    const uint32_t ip_u = ((uint32_t)ip[0] << 24) | ((uint32_t)ip[1] << 16) | ((uint32_t)ip[2] << 8) | ip[3];
+    const uint32_t mk_u = ((uint32_t)mask[0] << 24) | ((uint32_t)mask[1] << 16) | ((uint32_t)mask[2] << 8) | mask[3];
+    const uint32_t gw_u = ((uint32_t)gw[0] << 24) | ((uint32_t)gw[1] << 16) | ((uint32_t)gw[2] << 8) | gw[3];
+    if ((ip_u & mk_u) != (gw_u & mk_u)) {
+      if (err) *err = "Gateway is not in the same subnet";
+      return false;
+    }
+  }
+  if (cfg.dns1[0] && !d1.fromString(cfg.dns1)) {
+    if (err) *err = "Invalid DNS 1 address";
+    return false;
+  }
+  if (cfg.dns2[0] && !d2.fromString(cfg.dns2)) {
+    if (err) *err = "Invalid DNS 2 address";
+    return false;
+  }
+  return true;
+}
+
+bool wifiNetConfigSave(const WifiNetConfig &cfg, String *err) {
+  if (!wifiNetConfigValidate(cfg, err)) return false;
+  prefsPutBool("net_dhcp", cfg.dhcp);
+  prefsPutString("net_ip",   cfg.ip);
+  prefsPutString("net_mask", cfg.mask);
+  prefsPutString("net_gw",   cfg.gw);
+  prefsPutString("net_dns1", cfg.dns1);
+  prefsPutString("net_dns2", cfg.dns2);
+  s_dhcp_fallback_active = false;
+  return true;
+}
+
+bool wifiNetDhcpFallbackActive() {
+  return s_dhcp_fallback_active;
+}
+
+void wifiManagerApplyNetConfig() {
+  s_net_reapply_pending = true;
+  s_net_reapply_at_ms   = millis() + 450UL;
+}
+
+void wifiManagerStaticFallbackTick() {
+  if (s_net_reapply_pending && (long)(millis() - s_net_reapply_at_ms) >= 0) {
+    s_net_reapply_pending = false;
+    if (cfg_wifi_ssid[0]) {
+      logSD("WiFi: applying updated IPv4 network configuration");
+      WiFi.disconnect(false);
+      delay(80);
+      wifiManagerBegin(cfg_wifi_ssid, cfg_wifi_password);
+    }
+    return;
+  }
+  if (s_static_armed_ms == 0 || s_dhcp_fallback_active) return;
+  if (WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0)) {
+    s_static_armed_ms = 0;
+    return;
+  }
+  if (millis() - s_static_armed_ms >= 60000UL) {
+    s_static_armed_ms = 0;
+    s_dhcp_fallback_active = true;
+    logSD("WiFi: static IPv4 failed within 60 s - falling back to DHCP for this session");
+    Serial.println("WiFi: static IPv4 failed within 60 s - falling back to DHCP for this session");
+    if (cfg_wifi_ssid[0]) {
+      WiFi.disconnect(false);
+      delay(80);
+      wifiManagerBegin(cfg_wifi_ssid, cfg_wifi_password);
+    }
+  }
+}
+
+IPAddress wifiManagerSubnetMask() {
+  return WiFi.subnetMask();
+}
+
+IPAddress wifiManagerDNS2IP() {
+  return WiFi.dnsIP(1);
+}
+
+String wifiManagerIPv6Addresses() {
+  String out;
+  esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (!netif) return out;
+  esp_ip6_addr_t addrs[LWIP_IPV6_NUM_ADDRESSES];
+  const int n = esp_netif_get_all_ip6(netif, addrs);
+  for (int i = 0; i < n; i++) {
+    char buf[48];
+    snprintf(buf, sizeof(buf), IPV6STR, IPV62STR(addrs[i]));
+    if (out.length()) out += ", ";
+    out += buf;
+  }
+  return out;
 }

@@ -298,7 +298,7 @@ static void registerRoutes() {
 
       String html = webShellHead(webPageLabel(*pg));
       if (embedded) {
-        html += F("<style>body{padding:0;min-height:0;background:transparent}.wrap{max-width:none;gap:14px}</style>");
+        html += F("<style>html,html.framed,html body,html.framed body{padding:0!important;margin:0;min-height:0;background:transparent!important;overflow-x:hidden}.wrap{max-width:none;gap:14px}</style>");
       } else {
         html += webShellHeader();
         html += webShellNav(pg->path);

@@ -17,7 +17,7 @@
 // compiler, so the comments between them cost nothing and the rules stay
 // grouped the way they were written.
 static const char APP_CSS[] PROGMEM =
-      ":root{"
+      ":root{color-scheme:dark;"
       "--ground:#06080f;--surface:#0c1828;--surface-2:#0a1220;"
       "--line:#1a3060;--line-soft:#14243c;"
       "--ink:#e8f0ff;--ink-2:#c8d8f0;--ink-3:#4a6fa0;--ink-4:#2a4060;"
@@ -37,7 +37,7 @@ static const char APP_CSS[] PROGMEM =
       // The light palette, chosen with the scale's own (see web_shell.cpp and
       // ui/theme_palette.h). Only the colours change; every rule below reads
       // them through the variables.
-      ":root[data-theme=light]{"
+      ":root[data-theme=light]{color-scheme:light;"
       "--ground:#eef3f9;--surface:#ffffff;--surface-2:#f4f7fb;"
       "--line:#b9c8dd;--line-soft:#dbe3ee;"
       "--ink:#0f1a2a;--ink-2:#243449;--ink-3:#4a6488;--ink-4:#a6b6cc;--ink-soft:#50627c;"
@@ -59,7 +59,7 @@ static const char APP_CSS[] PROGMEM =
       "--quiet:#2e2e2e;--quiet-hover:#383838;--ok-bg:#2a352a;"
       "--warn-line:#5a4a1a;--warn-bg:#2e2a1c;"
       "--bad-line:#5a3028;--bad-bg:#36261f;--bad-hover:#4a2c24}"
-      ":root[data-theme=spoolman_light]{"
+      ":root[data-theme=spoolman_light]{color-scheme:light;"
       "--ground:#efece6;--surface:#fbfaf8;--surface-2:#f5f3ef;"
       "--line:#b8b5ae;--line-soft:#dcd9d2;"
       "--ink:#141414;--ink-2:#232323;--ink-3:#525252;--ink-4:#bdb9b1;--ink-soft:#4f4f4f;"
@@ -81,7 +81,7 @@ static const char APP_CSS[] PROGMEM =
       "--quiet:#183225;--quiet-hover:#22402f;--ok-bg:#1a4a33;"
       "--warn-line:#5a4f2a;--warn-bg:#2a2616;"
       "--bad-line:#5e2424;--bad-bg:#3a1616;--bad-hover:#4a1c1c}"
-      ":root[data-theme=filaman_light]{"
+      ":root[data-theme=filaman_light]{color-scheme:light;"
       "--ground:#f8f6f1;--surface:#ffffff;--surface-2:#f1ece3;"
       "--line:#b9bdb3;--line-soft:#dcdcd6;"
       "--ink:#1a231e;--ink-2:#2a352f;--ink-3:#53645a;--ink-4:#b6bdb3;--ink-soft:#53645a;"
@@ -104,7 +104,7 @@ static const char APP_CSS[] PROGMEM =
       "--quiet:#2e2e2e;--quiet-hover:#383838;--ok-bg:#25492b;"
       "--warn-line:#5a4f2a;--warn-bg:#2a2616;"
       "--bad-line:#5e2424;--bad-bg:#3a1616;--bad-hover:#4a1c1c}"
-      ":root[data-theme=bambuddy_light]{"
+      ":root[data-theme=bambuddy_light]{color-scheme:light;"
       "--ground:#f5f5f5;--surface:#ffffff;--surface-2:#eeeeee;"
       "--line:#858585;--line-soft:#aeaeae;"
       "--ink:#141414;--ink-2:#232323;--ink-3:#3f3f3f;--ink-4:#b9b9b9;--ink-soft:#3a3a3a;"
@@ -134,7 +134,7 @@ static const char APP_CSS[] PROGMEM =
       ":root[data-theme=ng_dark] .switch i::after{background:#ffffff}"
       ":root[data-theme=ng_dark] input,:root[data-theme=ng_dark] select,:root[data-theme=ng_dark] textarea{background:#222630;border-color:#2a2f3a;color:#f3f4f6}"
       ".sec-wrap{padding:16px}"
-      ".sec-frame{width:100%;border:0;display:block;background:transparent;min-height:120px}"
+      ".sec-frame{width:100%;border:0;outline:0;display:block;background:transparent;min-height:120px;overflow:hidden;color-scheme:inherit}"
       ":root[data-theme=spooly_dark]{"
       "--ground:#080c16;--surface:#0e1525;--surface-2:#0b101c;"
       "--line:#334155;--line-soft:#263347;"
@@ -145,7 +145,7 @@ static const char APP_CSS[] PROGMEM =
       "--quiet:#1d283a;--quiet-hover:#2a3950;--ok-bg:#14382a;"
       "--warn-line:#5a4f2a;--warn-bg:#2a2616;"
       "--bad-line:#5e2424;--bad-bg:#3a1a1f;--bad-hover:#4a1c22}"
-      ":root[data-theme=spooly_light]{"
+      ":root[data-theme=spooly_light]{color-scheme:light;"
       "--ground:#b4c0cf;--surface:#c8d1dc;--surface-2:#bec8d6;"
       "--line:#5c6b80;--line-soft:#8794a5;"
       "--ink:#020817;--ink-2:#0f172a;--ink-3:#334155;--ink-4:#8794a5;--ink-soft:#1e293b;"

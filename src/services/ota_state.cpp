@@ -32,6 +32,30 @@ volatile bool gh_flash_active = false;
 
 bool g_upd_autocheck = true;
 uint32_t g_upd_last_epoch = 0;
+bool g_upd_auto_install = false;
+uint8_t g_upd_sched_days = 0x7F;   // Mon..Sun (daily, matching legacy 24h cadence)
+uint16_t g_upd_sched_min = 180;    // 03:00 local time
+static bool s_ota_prefs_loaded = false;
+
+void otaPrefsLoad() {
+  if (s_ota_prefs_loaded) return;
+  s_ota_prefs_loaded = true;
+  g_upd_auto_install = prefsGetBool("upd_autoinst", false);
+  const int d = prefsGetInt("upd_days", 0x7F);
+  g_upd_sched_days = (d >= 0 && d <= 0x7F) ? (uint8_t)d : 0x7F;
+  const int m = prefsGetInt("upd_time", 180);
+  g_upd_sched_min = (m >= 0 && m < 1440) ? (uint16_t)m : 180;
+}
+
+void otaPrefsSave(bool auto_install, uint8_t days, uint16_t minutes) {
+  s_ota_prefs_loaded = true;
+  g_upd_auto_install = auto_install;
+  g_upd_sched_days   = (uint8_t)(days & 0x7F);
+  g_upd_sched_min    = (minutes < 1440) ? minutes : 180;
+  prefsPutBool("upd_autoinst", g_upd_auto_install);
+  prefsPutInt("upd_days", g_upd_sched_days);
+  prefsPutInt("upd_time", g_upd_sched_min);
+}
 
 static uint32_t fw_since  = 0;
 static bool     fw_stamped = false;

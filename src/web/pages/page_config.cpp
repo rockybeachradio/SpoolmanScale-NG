@@ -655,7 +655,7 @@ static void addSectionScript(String &h) {
          "if(b&&b.scrollHeight>40)fr.style.height=(b.scrollHeight+8)+'px';}catch(e){}}"
          "function ensureEmbed(d){const u=d.dataset.embed;if(!u)return;"
          "const w=d.querySelector('.sec-wrap');if(!w||w.querySelector('iframe'))return;"
-         "const fr=document.createElement('iframe');fr.className='sec-frame';fr.src=u;"
+         "const fr=document.createElement('iframe');fr.className='sec-frame';fr.setAttribute('scrolling','no');fr.style.colorScheme='inherit';fr.src=u;"
          "fr.addEventListener('load',()=>{fitFrame(fr);"
          "try{if(window.ResizeObserver&&fr.contentDocument&&fr.contentDocument.body){"
          "new ResizeObserver(()=>fitFrame(fr)).observe(fr.contentDocument.body);}}catch(e){}"

@@ -1281,6 +1281,7 @@ void appLoop() {
   tareMissingTick();
   newSpoolDoneTick();
   spoolIdPadTick();
+  wifiManagerStaticFallbackTick();
   idSpoolTick();
   idSpoolLiftQuestions();
   if (!tag_present && weightSaysSpoolGone()) loc_left_pad = true;
@@ -1481,10 +1482,18 @@ void appLoop() {
   // A spool shown by its id has no tag to wait for and ends on its own terms.
   // A lifted one waits out the timer, or the clear button behind the status
   // text, which both kinds get: that button only ends the wait early.
+  // If a spool is shown without an active tag or idSpool session (e.g. loaded
+  // remotely or after an archived/tagless action) and the pad is empty, arm
+  // the hold timer so the display and WebUI still return to the home screen.
+  if (!tag_present && !idSpoolActive() && last_tag_seen_ms == 0 &&
+      (sm_found || sm_archived) &&
+      (!g_scale_fitted || !scale_ready || scale_weight_g < ID_SPOOL_LOAD_MIN_G)) {
+    last_tag_seen_ms = millis() ? millis() : 1;
+  }
   const bool lifted_shown = !tag_present && !idSpoolActive() && last_tag_seen_ms > 0;
   // Only over something to clear: the timer may still run for a display that
   // was emptied another way.
-  const bool lifted_on_screen = lifted_shown && (sm_found || g_tag.uid_str[0]);
+  const bool lifted_on_screen = lifted_shown && (sm_found || sm_archived || g_tag.uid_str[0]);
   statusClearSync(lifted_on_screen || idSpoolActive());
   // The tap on the "back to home" card of the Slim screen ends the wait for a
   // spool by id as well as for a tag. Taken on every pass, so a stale tap

@@ -10,6 +10,9 @@
 
 #include "app_config.h"
 #include "app/app_state.h"
+#include "app/id_spool.h"
+#include "services/user_options.h"
+#include "ui/ui_common.h"
 #include "hardware/sd_logger.h"
 #include "services/partition_layout.h"
 #include "services/github_release.h"
@@ -222,13 +225,32 @@ void maybeStartCheck() {
     return;
   }
 
-  // Without a synced clock this test cannot run; updateCheckTick() then keeps
-  // the interval on uptime instead.
-  time_t now = time(nullptr);
-  if ((uint32_t)now > TIME_IS_SYNCED && g_upd_last_epoch > TIME_IS_SYNCED &&
-      (uint32_t)now - g_upd_last_epoch < CHECK_INTERVAL_S) {
-    s_due_ms = millis() + RETRY_DELAY_MS;
+  otaPrefsLoad();
+  if (g_upd_sched_days == 0) {
+    s_due_ms = millis() + 60000UL;
     return;
+  }
+
+  // Schedule check in the configured local timezone when NTP is synced;
+  // fall back to uptime interval before NTP answers.
+  time_t now = time(nullptr);
+  if ((uint32_t)now > TIME_IS_SYNCED) {
+    struct tm lt;
+    localtime_r(&now, &lt);
+    const uint8_t wbit = (lt.tm_wday == 0) ? 6 : (uint8_t)(lt.tm_wday - 1); // 0=Mon..6=Sun
+    const int cur_min = lt.tm_hour * 60 + lt.tm_min;
+    const bool day_ok = (g_upd_sched_days & (1u << wbit)) != 0;
+    bool done_today = false;
+    if (g_upd_last_epoch > TIME_IS_SYNCED) {
+      time_t last_t = (time_t)g_upd_last_epoch;
+      struct tm llt;
+      localtime_r(&last_t, &llt);
+      done_today = (llt.tm_year == lt.tm_year && llt.tm_yday == lt.tm_yday);
+    }
+    if (!day_ok || cur_min < (int)g_upd_sched_min || done_today) {
+      s_due_ms = millis() + 60000UL;
+      return;
+    }
   }
 
   // Set before the task exists: if creation fails the guard is cleared again
@@ -273,7 +295,10 @@ void updateCheckRestoreBadge() {
   logSDf("Update badge restored from NVS: %s > %s", stored, FW_VERSION);
 }
 
+static bool s_auto_install_pending = false;
+
 void updateCheckScheduleFirstRun() {
+  otaPrefsLoad();
   s_due_ms = millis() + FIRST_RUN_DELAY_MS + (esp_random() % FIRST_RUN_JITTER_MS);
   s_scheduled = true;
 }
@@ -309,6 +334,10 @@ void updateCheckTick() {
         showUpdateBadges(true);
         logSDf("Update check: %s available (installed %s)",
                gh_latest_version, FW_VERSION);
+        if (g_upd_auto_install) {
+          s_auto_install_pending = true;
+          logSDf("Auto-update: %s queued (waiting for idle)", gh_latest_version);
+        }
         break;
       case RES_UP_TO_DATE:
         // A clean result has to take the badge down again, not just leave the
@@ -369,6 +398,19 @@ void updateCheckTick() {
     // measured in wall clock time. Count uptime instead, otherwise the retry
     // interval would take over and the device would check every hour.
     s_due_ms = millis() + (unsigned long)CHECK_INTERVAL_S * 1000UL;
+  }
+
+  if (s_auto_install_pending) {
+    if (!g_upd_auto_install || !update_available || !gh_latest_version[0]) {
+      s_auto_install_pending = false;
+    } else if (!tag_present && !idSpoolActive() &&
+               !(g_scale_fitted && scale_ready && scale_weight_g >= ID_SPOOL_LOAD_MIN_G) &&
+               !gh_flash_active && !otaWebUploadActive() && !updateCheckBusy() &&
+               !uiMainScreenCovered()) {
+      s_auto_install_pending = false;
+      logSDf("Auto-update: installing %s (installed %s)", gh_latest_version, FW_VERSION);
+      doGithubOtaFlash(gh_latest_version);
+    }
   }
 
   maybeStartCheck();

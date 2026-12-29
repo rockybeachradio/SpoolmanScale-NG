@@ -3,6 +3,7 @@
 #include "web/web_pages.h"
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <Update.h>
 #include <WebServer.h>
 #include <lvgl.h>
@@ -251,8 +252,15 @@ static String body() {
   // in front of the scale. The channel is the one setting behind both, so the
   // two screens cannot end up looking at different release lists.
   h += F("<div class='card wide'><h2>");
+  otaPrefsLoad();
   h += T(STR_OTA_GITHUB);
   h += F("</h2><div class='rows'>"
+         "<div class='row'><span class='k'>");
+  h += (g_lang == LANG_DE ? "Auto-Update" : g_lang == LANG_FR ? "Mise à jour auto" : "Auto Update");
+  h += F("</span><span class='v'><label class='check' style='margin:0'>"
+         "<span class='switch'><input id='ghauto' type='checkbox'");
+  if (g_upd_auto_install) h += F(" checked");
+  h += F("><i></i></span></label></span></div>"
          "<div class='row'><span class='k'>");
   // On and off, so a switch, as on the device (GitHub Update > Pre-release).
   h += T(STR_GH_OTA_PRERELEASE);
@@ -267,7 +275,31 @@ static String body() {
   h += F("</span></div>"
          "<div class='row'><span class='k'>");
   h += T(STR_W_FW_RELEASED);
-  h += F("</span><span class='v' id='ghrel'>-</span></div></div>"
+  h += F("</span><span class='v' id='ghrel'>-</span></div>"
+         "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'>"
+         "<span class='k'>");
+  h += (g_lang == LANG_DE ? "Update-Zeitplan" : g_lang == LANG_FR ? "Planification" : "Update schedule");
+  h += F("</span><div style='display:flex;flex-wrap:wrap;gap:6px;align-items:center'>");
+  static const char *const DAYS_EN[7] = {"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
+  static const char *const DAYS_DE[7] = {"Mo","Di","Mi","Do","Fr","Sa","So"};
+  static const char *const DAYS_FR[7] = {"Lun","Mar","Mer","Jeu","Ven","Sam","Dim"};
+  const char *const *dl = (g_lang == LANG_DE) ? DAYS_DE : (g_lang == LANG_FR ? DAYS_FR : DAYS_EN);
+  for (int i = 0; i < 7; i++) {
+    const bool on = (g_upd_sched_days & (1u << i)) != 0;
+    h += F("<button type='button' class='quiet ghd' data-bit='");
+    h += String(i);
+    h += F("' aria-pressed='");
+    h += (on ? "true" : "false");
+    h += F("' style='padding:5px 10px;font-size:12.5px'>");
+    h += dl[i];
+    h += F("</button>");
+  }
+  char tbuf[8];
+  snprintf(tbuf, sizeof(tbuf), "%02u:%02u", (unsigned)(g_upd_sched_min / 60), (unsigned)(g_upd_sched_min % 60));
+  h += F("<input type='time' id='ghtime' value='");
+  h += tbuf;
+  h += F("' style='width:auto;min-width:110px;margin-left:auto'></div>"
+         "<span class='msg' id='ghsmsg'></span></div></div>"
          "<div class='inrow'><button class='quiet' id='ghck' onclick='ghCheck()' data-ic='re'>");
   h += T(STR_W_FW_CHECK);
   // A check that already found something - the daily background one included
@@ -286,7 +318,7 @@ static String body() {
   h += T(STR_W_FW_GH_HINT);
   h += F("</p></div></div>");
 
-  h += F("<style>.notes{display:none;max-height:340px;overflow:auto;"
+  h += F("<style>.ghd[aria-pressed=true]{background:var(--btn);color:var(--accent);border-color:var(--accent)}.notes{display:none;max-height:340px;overflow:auto;"
          "background:var(--ground);border:1px solid var(--line);border-radius:8px;"
          "padding:12px 14px;margin-top:12px;font-size:12.5px;line-height:1.6;"
          "white-space:pre-wrap;word-break:break-word;color:var(--ink-2)}</style>");
@@ -560,7 +592,7 @@ static String body() {
          "ghSay(G.fail,true);});}"
          "document.getElementById('ghch').addEventListener('change',()=>ghCheck(false));"
          "fwInit();"
-         "</script>");
+         "function saveOtaSched(){let days=0;document.querySelectorAll('.ghd').forEach(b=>{if(b.getAttribute('aria-pressed')==='true')days|=(1<<(+b.dataset.bit));});const tv=(document.getElementById('ghtime')||{}).value||'03:00';const p=tv.split(':');const tm=(+p[0]||0)*60+(+p[1]||0);const ai=!!(document.getElementById('ghauto')&&document.getElementById('ghauto').checked);post('/api/ota/schedule',JSON.stringify({autoInstall:ai,days:days,timeMin:tm})).then(r=>{flash('ghsmsg',r.ok?WS.ok:WS.err,!r.ok,2500);});}if(document.getElementById('ghauto'))document.getElementById('ghauto').addEventListener('change',saveOtaSched);if(document.getElementById('ghtime'))document.getElementById('ghtime').addEventListener('change',saveOtaSched);document.querySelectorAll('.ghd').forEach(b=>{b.addEventListener('click',()=>{b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')==='true'?'false':'true');saveOtaSched();});});</script>");
   return h;
 }
 
@@ -668,6 +700,26 @@ static void routes(WebServer &srv) {
       return;
     }
     srv.send(202, "application/json", "{\"ok\":true,\"pending\":true}");
+  });
+  srv.on("/api/ota/schedule", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_MAINT, T(STR_W_NAV_FIRMWARE))) return;
+    JsonDocument doc;
+    if (deserializeJson(doc, srv.arg("plain")) != DeserializationError::Ok) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+      return;
+    }
+    const bool ai = doc["autoInstall"] | false;
+    const int days = doc["days"] | 0x7F;
+    const int tm = doc["timeMin"] | 180;
+    if (days < 0 || days > 0x7F || tm < 0 || tm >= 1440) {
+      srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid schedule\"}");
+      return;
+    }
+    otaPrefsSave(ai, (uint8_t)days, (uint16_t)tm);
+    updateCheckScheduleIn(5000);
+    logSDf("Web: OTA schedule -> auto=%d days=0x%02x time=%02d:%02d",
+           ai ? 1 : 0, (unsigned)(days & 0x7F), tm / 60, tm % 60);
+    srv.send(200, "application/json", "{\"ok\":true}");
   });
   routesTail(srv);
 }

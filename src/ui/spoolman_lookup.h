@@ -24,6 +24,10 @@ void querySpoolman(const char* tray_uuid, LookupOrigin origin = LOOKUP_FROM_OTHE
 // Everything that acts on sm_found waits while it is: the verdict is not in,
 // and sm_found says "not found" only because it was reset.
 bool lookupPending();
+// True while the tag on the pad is still being read or looked up, including
+// the gap after the tag is seen and before querySpoolman() starts. The slim
+// card and the WebUI use this so "Checking NFC..." comes before "Unknown".
+bool lookupUiChecking();
 // Whether the spool now in sm_id came from a lookup of this tag. A tag placed
 // right after another spool's still sees that spool in sm_id for a pass.
 bool lookupWasFor(const char* uid_str);

@@ -1569,7 +1569,7 @@ void refreshTwoCardUI() {
     }
 
     if (st == UI_ST_UNKNOWN_TAG) {
-      const bool pend = lookupPending();
+      const bool pend = lookupUiChecking();
       if (state_changed || pend != s_prev_lookup_pend) {
         s_prev_lookup_pend = pend;
         lv_label_set_text(s_lbl_unk_title, T(pend ? STR_SLIM_CHECKING : STR_SLIM_UNKNOWN_TAG));

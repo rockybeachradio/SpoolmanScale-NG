@@ -1193,16 +1193,16 @@ const char* const STRINGS[][3] = {
     "A section that is off is not served at all, and neither are the endpoints behind it. Switch it on the device under",
     "Une section désactivée est totalement inaccessible, y compris par ses adresses d'API. Se règle sur l'appareil, dans" },  // STR_W_ACCESS_NOTE
   { "Neu starten",
-    "Restart",
+    "Reboot",
     "Redémarrer" },  // STR_W_RESTART
   { "Alle Einstellungen liegen im NVS, ein Neustart verliert nichts.",
-    "Settings are kept in NVS, so a restart loses nothing.",
+    "Settings are kept in NVS, so a reboot loses nothing.",
     "Tous les réglages restent en mémoire permanente : un redémarrage n'en perd aucun." },  // STR_W_RESTART_NOTE
   { "Gerät jetzt neu starten?",
-    "Restart the device now?",
+    "Reboot the device now?",
     "Redémarrer l'appareil maintenant ?" },  // STR_W_RESTART_ASK
   { "Startet neu",
-    "Restarting",
+    "Rebooting",
     "Redémarrage" },  // STR_W_RESTARTING
   { "warte auf das Gerät",
     "waiting for the device",

@@ -37,6 +37,17 @@ extern bool g_upd_autocheck;
 // Unix time of the last successful check. NVS key "upd_last", 0 = never.
 extern uint32_t g_upd_last_epoch;
 
+// Auto-install updates found by scheduled checks (only when idle).
+// NVS key "upd_autoinst", default false.
+extern bool g_upd_auto_install;
+// Update check schedule: weekday bitmask (bit 0 = Mon .. bit 6 = Sun,
+// default 0x7F = every day) and local time of day in minutes (0..1439,
+// default 180 = 03:00). NVS keys "upd_days" and "upd_time".
+extern uint8_t  g_upd_sched_days;
+extern uint16_t g_upd_sched_min;
+void otaPrefsLoad();
+void otaPrefsSave(bool auto_install, uint8_t days, uint16_t minutes);
+
 // When the running build first ran, as a UTC epoch. 0 means not known: the
 // stamp is only written once the clock is set, and a build installed before
 // this existed never wrote one.
