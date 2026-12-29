@@ -113,7 +113,7 @@ void buildWelcomeScreen() {
   }
 
   lv_obj_t *logo = lv_label_create(scr_welcome);
-  lv_label_set_text(logo, "SpoolmanScale");
+  lv_label_set_text(logo, "SpoolmanScale NG");
   lv_obj_set_style_text_color(logo, lv_color_hex(UI_COL_ACCENT), 0);
   lv_obj_set_style_text_font(logo, UI_FONT_ICON, 0);
   lv_obj_align(logo, LV_ALIGN_TOP_MID, 0, LANG_LOGO_Y);

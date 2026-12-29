@@ -279,7 +279,7 @@ static void registerRoutes() {
       }
       if (!webRequire(ota_server, pg->gate, webPageLabel(*pg))) return;
 
-      // Status, Backend, Logs and Firmware live inside Settings as collapsible
+      // Status, Backend, Themes, Logs and Firmware live inside Settings as collapsible
       // accordions. Direct visits (/ota, /status, /backend, /logs) redirect to
       // /config#sec-...; ?embed=1 renders the frameless body for the accordion.
       const char *embed_hash = nullptr;
@@ -287,6 +287,7 @@ static void registerRoutes() {
       else if (strcmp(pg->path, "/backend") == 0) embed_hash = "/config#sec-backend";
       else if (strcmp(pg->path, "/logs")    == 0) embed_hash = "/config#sec-logs";
       else if (strcmp(pg->path, "/ota")     == 0) embed_hash = "/config#sec-firmware";
+      else if (strcmp(pg->path, "/theme")   == 0) embed_hash = "/config#sec-themes";
 
       const bool embedded = embed_hash && ota_server.arg("embed") == "1";
       if (embed_hash && !embedded) {

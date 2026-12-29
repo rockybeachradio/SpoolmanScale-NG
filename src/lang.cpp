@@ -414,9 +414,9 @@ const char* const STRINGS[][3] = {
   { "Last Used Modus",
     "Last Used Mode",
     "Mode Last Used" },  // STR_BTN_LASTUSED_MODE
-  { "OpenSpoolMan oder SpoolmanScale",
-    "OpenSpoolMan or SpoolmanScale",
-    "OpenSpoolMan ou SpoolmanScale" },  // STR_BTN_LASTUSED_MODE_SUB
+  { "OpenSpoolMan oder SpoolmanScale NG",
+    "OpenSpoolMan or SpoolmanScale NG",
+    "OpenSpoolMan ou SpoolmanScale NG" },  // STR_BTN_LASTUSED_MODE_SUB
   { "Last Used Modus",
     "Last Used Mode",
     "Mode Last Used" },  // STR_LASTUSED_TITLE
@@ -429,9 +429,9 @@ const char* const STRINGS[][3] = {
   { "Wird die Nutzung deines Filaments in Spoolman genau getrackt, z.B. automatisch durch OpenSpoolMan beim Bambu Lab Drucker, dann wird auf dem Hauptscreen das Datum der letzten Benutzung aus Spoolman angezeigt.",
     "If your filament usage is tracked in Spoolman, e.g. automatically via OpenSpoolMan with a Bambu Lab printer, the main screen will show the date of the last use from Spoolman.",
     "Si la consommation de votre filament est suivie avec précision dans Spoolman, par exemple automatiquement par OpenSpoolMan avec une imprimante Bambu Lab, l'écran principal affiche la date de dernière utilisation enregistrée dans Spoolman." },  // STR_LASTUSED_DESC_OSM
-  { "Wird das 'Last Used' Feld in Spoolman nicht aktiv von dir genutzt, dann benutzt SpoolmanScale dieses Feld, um das Datum des letzten Gewichtsupdates zu speichern. Der Hauptscreen zeigt dann 'Zuletzt gewogen' statt 'Zuletzt benutzt'.",
-    "If you don't actively use the 'Last Used' field in Spoolman, SpoolmanScale will use it to store the date of the last weight update. The main screen will then show 'Last Weighed' instead of 'Last Used'.",
-    "Si vous ne vous servez pas du champ 'Last Used' (Dernière utilisation) de Spoolman, SpoolmanScale y inscrit la date de la dernière mise à jour du poids. L'écran principal affiche alors 'Dernière pesée' au lieu de 'Dernier usage'." },  // STR_LASTUSED_DESC_WEIGHED
+  { "Wird das 'Last Used' Feld in Spoolman nicht aktiv von dir genutzt, dann benutzt SpoolmanScale NG dieses Feld, um das Datum des letzten Gewichtsupdates zu speichern. Der Hauptscreen zeigt dann 'Zuletzt gewogen' statt 'Zuletzt benutzt'.",
+    "If you don't actively use the 'Last Used' field in Spoolman, SpoolmanScale NG will use it to store the date of the last weight update. The main screen will then show 'Last Weighed' instead of 'Last Used'.",
+    "Si vous ne vous servez pas du champ 'Last Used' (Dernière utilisation) de Spoolman, SpoolmanScale NG y inscrit la date de la dernière mise à jour du poids. L'écran principal affiche alors 'Dernière pesée' au lieu de 'Dernier usage'." },  // STR_LASTUSED_DESC_WEIGHED
   // FilaMan keeps both values itself, so the wording differs from Spoolman:
   // nothing is written, the scale only picks which source it reads.
   { "FilaMan",
@@ -2903,8 +2903,8 @@ const char* const STRINGS[][3] = {
     "Le tag ne correspond pas à la bobine #%d.\nTag : %s\nBobine : %s\nLier quand même ?" },  // STR_W_TL_MISMATCH
   { "Anzeige: Spule #%d", "Showing spool #%d", "Vue : bobine #%d" },  // STR_TAG_VIEW_SPOOL
   // Web: theme
-  { "Layout & Design", "Layout & Theme", "Mise en page & Thème" },  // STR_W_NAV_THEME
-  { "Layout & Design", "Layout & Theme", "Mise en page & Thème" },  // STR_W_C_THEME
+  { "Designs", "Themes", "Thèmes" },  // STR_W_NAV_THEME
+  { "Designs", "Themes", "Thèmes" },  // STR_W_C_THEME
   { "Gilt für die Waage und diese Weboberfläche. Die Waage startet dafür neu, alle Einstellungen bleiben erhalten.",
     "Applies to the scale and to this web interface. The scale restarts for it; every setting is kept.",
     "S'applique à la balance et à cette interface web. La balance redémarre pour cela, tous les réglages sont conservés." },  // STR_W_THEME_HINT
@@ -3881,9 +3881,9 @@ const char* const STRINGS[][3] = {
     "Not checked yet",
     "Pas encore vérifié" },  // STR_GH_OTA_NOT_CHECKED
   // The product name beside the version chip on Info & Support.
-  { "SpoolmanScale",
-    "SpoolmanScale",
-    "SpoolmanScale" },  // STR_INFO_PRODUCT
+  { "SpoolmanScale NG",
+    "SpoolmanScale NG",
+    "SpoolmanScale NG" },  // STR_INFO_PRODUCT
   // Info & Support: the line under each tile's name.
   { "Projekt unterstützen",
     "Support the project",
@@ -4848,8 +4848,8 @@ const char* const STRINGS[][3] = {
     "Tags | Balance | Listes" },  // STR_W_SEC_SCALE_SUB
   { "Helligkeit | Sound | Energie | Aufwachen", "Brightness | Sound | Energy | Waking",
     "Disposition | Luminosité | Son | Énergie" },  // STR_W_SEC_DISPLAY_SUB
-  { "Sprache | Zeitzone | Passwort | NFC-Reset | Backup", "Language | Time zone | Password | NFC reset | Backup",
-    "Langue | Fuseau | Mot de passe | Réinit. NFC | Sauvegarde" },  // STR_W_SEC_SYSTEM_SUB
+  { "Sprache | Zeitzone | NFC-Reset | Neustart", "Language | Time zone | NFC reset | Reboot",
+    "Langue | Fuseau | Réinit. NFC | Redémarrage" },  // STR_W_SEC_SYSTEM_SUB
   { "Aufwachen",                         "Waking",                           "Réveil" },  // STR_W_C_WAKE
   { "Prüft, ob der Reset-Draht des PN532 an Pin 7 (RSTPDN) sitzt. Der Leser ist dabei einen Moment aus, die Waage zeigt das Ergebnis ebenfalls.",
     "Checks whether the PN532's reset wire sits on pin 7 (RSTPDN). The reader is off for a moment, and the scale shows the result as well.",

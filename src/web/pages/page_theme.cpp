@@ -184,36 +184,7 @@ static String body() {
   h += T(STR_W_THEME_RESET);
   h += F("</button></div></div></div></div>");
 
-  // Dedicated Navigation Tabs visibility card (NVS-backed, applies live)
-  h += F("<div class='card wide'><h2>");
-  if (g_lang == LANG_DE)      h += F("Navigations-Reiter");
-  else if (g_lang == LANG_FR) h += F("Onglets de navigation");
-  else                        h += F("Navigation Tabs");
-  h += F("</h2><p class='hint' style='margin-bottom:12px'>");
-  if (g_lang == LANG_DE)      h += F("Optionale Reiter in der oberen Navigationsleiste ein- oder ausblenden.");
-  else if (g_lang == LANG_FR) h += F("Afficher ou masquer les onglets optionnels dans la barre supérieure.");
-  else                        h += F("Show or hide optional tabs in the top navigation bar.");
-  h += F("</p><div class='rows'>");
-  {
-    struct NavRow { WebNavTab id; const char *key; StringID label; };
-    const NavRow rows[NAV_TAB_COUNT] = {
-      { NAV_TAB_TAGS,    "tags",    STR_W_NAV_TAGS    },
-      { NAV_TAB_SPOOLS,  "spools",  STR_W_NAV_SPOOLS  },
-      { NAV_TAB_PRINTER, "printer", STR_W_NAV_PRINTER },
-      { NAV_TAB_LABELS,  "labels",  STR_W_NAV_LABEL   },
-      { NAV_TAB_DRYING,  "drying",  STR_W_NAV_DRYING  },
-    };
-    for (int i = 0; i < NAV_TAB_COUNT; i++) {
-      h += F("<div class='row' style='align-items:center'><span class='clbl'>");
-      h += T(rows[i].label);
-      h += F("</span><label class='switch'><input type='checkbox' class='navt' data-tab='");
-      h += rows[i].key;
-      h += F("'");
-      if (webNavTabVisible(rows[i].id)) h += F(" checked");
-      h += F("><i></i></label></div>");
-    }
-  }
-  h += F("</div><span class='msg' id='nav-msg'></span></div>");
+
 
   h += F("<div class='tbar' id='tbar'><button id='tapply' data-ic='pw' disabled>");
   h += T(STR_W_THEME_APPLY);
@@ -308,12 +279,12 @@ static String body() {
          // of its own, every word is one the scale shows.
          "function esc(s){return String(s).replace(/[&<>]/g,function(c){"
          "return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}"
-         "function mockNgMain(){return '<div class=\"tm tm-ng\"><div class=\"tm-ng-top\"><span>SpoolmanScale</span><span>14:30</span><span style=\"color:#22c55e\">&#9679;</span></div>"
+         "function mockNgMain(){return '<div class=\"tm tm-ng\"><div class=\"tm-ng-top\"><span>SpoolmanScale NG</span><span>14:30</span><span style=\"color:#22c55e\">&#9679;</span></div>"
          "<div class=\"tm-ng-grid\"><div class=\"tm-ng-l\"><div style=\"font-size:.65em;opacity:.85\">PLA · #42</div><div><b>Bambu Lab</b><div style=\"font-size:.82em;opacity:.92\">Matte Blue</div></div><div style=\"font-size:.62em;opacity:.8\">NFC</div></div>"
          "<div class=\"tm-ng-r\"><div style=\"font-size:.62em;color:#8b92a0;letter-spacing:.06em\">NET WEIGHT</div><div class=\"tm-ng-w\">684<span style=\"font-size:.45em;color:#8b92a0\"> g</span></div>"
          "<div class=\"tm-ng-bar\"><i></i></div><div class=\"tm-ng-save\">'+esc(TT.weight)+'</div></div></div></div>';}"
          "function mockMain(id){if(id==='ng_dark')return mockNgMain();return '<div class=\"tm\"><div class=\"tm-hdr\">"
-         "<span>SpoolmanScale</span><span class=\"tm-chip\">NFC</span></div>"
+         "<span>SpoolmanScale NG</span><span class=\"tm-chip\">NFC</span></div>"
          "<div class=\"tm-st\">&#9679; '+esc(TT.tag)+'</div>"
          "<div class=\"tm-row\"><i class=\"tm-sw\"></i>"
          "<div><small>'+esc(TT.material)+'</small><b>PLA</b></div>"
@@ -414,15 +385,9 @@ static String body() {
          "stored=sel;CS0=key();$('tbar').classList.remove('dirty');"
          "if(!r.json.restart){flash('tmsg',TT.later,false);return;}"
          "post('/api/restart','').then(function(){flash('tmsg',TT.restarting,false);"
-         "setTimeout(function(){location.reload();},9000);});});});"
+         "setTimeout(function(){(window.top||window).location.reload();},9000);});});});"
          "getJson('/api/theme').then(function(d){if(d)render(d);"
          "else flash('tmsg',WS.err,true);});"
-         "document.querySelectorAll('.navt').forEach(function(cb){"
-         "cb.addEventListener('change',function(){"
-         "var vis=cb.checked,tab=cb.dataset.tab;"
-         "post('/api/nav-tab',JSON.stringify({tab:tab,visible:vis})).then(function(r){"
-         "if(!r.ok){cb.checked=!vis;flash('nav-msg',WS.err,true,3500);return;}"
-         "flash('nav-msg',WS.ok,false,2500);setTimeout(function(){location.reload();},350);});});});"
          "</script>");
   return h;
 }

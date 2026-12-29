@@ -155,7 +155,7 @@ String webShellHead(const char *subtitle) {
       "<meta name='viewport' content='width=device-width,initial-scale=1'>"
       "<link rel='icon' type='image/png' href='/favicon.png'>"
       "<link rel='apple-touch-icon' href='/apple-touch-icon.png'>"
-      "<title>SpoolmanScale - ");
+      "<title>SpoolmanScale NG - ");
   h += subtitle;
   h += F("</title>");
   h += webShellAssets();
@@ -170,9 +170,7 @@ String webShellHead(const char *subtitle) {
 String webShellHeader() {
   String h;
   h += F("<div class='head'><div class='mark'>"
-         "<img src='/logo.jpg' width='52' height='52' alt='SpoolmanScale'></div><div>"
-         "<div class='wordmark'>Spoolman<span>Scale</span></div>"
-         "</div>");
+         "<img src='/logo.jpg' width='52' height='52' alt='SpoolmanScale NG'></div>");
 
   if (wifi_ok) {
     char alt[48];

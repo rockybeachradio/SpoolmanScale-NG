@@ -477,6 +477,75 @@ static void addFactoryResetCard(String &h) {
   h += F("</button><span class='msg' id='fr-s'></span></div></div>");
 }
 
+// A section whose title is plain text rather than a string id.
+static void sectionOpenText(String &h, const char *key, const char *title, const char *sub) {
+  h += F("<details class='sec' data-sec='");
+  h += key;
+  h += F("'><summary><span><b>");
+  h += title;
+  h += F("</b><small>");
+  h += sub;
+  h += F("</small></span></summary><div class='grid'>");
+}
+
+// Reboot, in System. Same confirmation and restart overlay as the restart
+// button on the device card (doRestart() from webShellRestartUi(), which
+// posts /api/restart).
+static void addRebootCard(String &h) {
+  h += F("<div class='card wide'><h2>");
+  h += (g_lang == LANG_DE ? "Neu starten" : g_lang == LANG_FR ? "Redémarrer" : "Reboot");
+  h += F("</h2><p class='hint' style='margin-bottom:12px'>");
+  if (g_lang == LANG_DE)      h += F("Startet die Waage neu. Einstellungen bleiben erhalten.");
+  else if (g_lang == LANG_FR) h += F("Redémarre la balance. Les réglages sont conservés.");
+  else                        h += F("Restarts the scale. Settings are kept.");
+  h += F("</p><div class='inrow'><button class='quiet' id='rb-b' type='button' data-ic='pw'>");
+  h += T(STR_W_RESTART);
+  h += F("</button></div></div>");
+}
+
+// Navigation Tabs, moved from the theme page into the WebUI section.
+static void addNavTabsCard(String &h) {
+  h += F("<div class='card wide'><h2>");
+  if (g_lang == LANG_DE)      h += F("Navigations-Reiter");
+  else if (g_lang == LANG_FR) h += F("Onglets de navigation");
+  else                        h += F("Navigation Tabs");
+  h += F("</h2><p class='hint' style='margin-bottom:12px'>");
+  if (g_lang == LANG_DE)      h += F("Optionale Reiter in der oberen Navigationsleiste ein- oder ausblenden.");
+  else if (g_lang == LANG_FR) h += F("Afficher ou masquer les onglets optionnels dans la barre supérieure.");
+  else                        h += F("Show or hide optional tabs in the top navigation bar.");
+  h += F("</p><div class='rows'>");
+  struct NavRow { WebNavTab id; const char *key; StringID label; };
+  const NavRow rows[NAV_TAB_COUNT] = {
+    { NAV_TAB_TAGS,    "tags",    STR_W_NAV_TAGS    },
+    { NAV_TAB_SPOOLS,  "spools",  STR_W_NAV_SPOOLS  },
+    { NAV_TAB_PRINTER, "printer", STR_W_NAV_PRINTER },
+    { NAV_TAB_LABELS,  "labels",  STR_W_NAV_LABEL   },
+    { NAV_TAB_DRYING,  "drying",  STR_W_NAV_DRYING  },
+  };
+  for (int i = 0; i < NAV_TAB_COUNT; i++) {
+    h += F("<div class='row' style='align-items:center'><span class='clbl'>");
+    h += T(rows[i].label);
+    h += F("</span><label class='switch'><input type='checkbox' class='navt' data-tab='");
+    h += rows[i].key;
+    h += F("'");
+    if (webNavTabVisible(rows[i].id)) h += F(" checked");
+    h += F("><i></i></label></div>");
+  }
+  h += F("</div><span class='msg' id='nav-msg'></span></div>");
+}
+
+static void addWebUiScript(String &h) {
+  h += F("<script>"
+         "if($('rb-b'))$('rb-b').addEventListener('click',()=>doRestart());"
+         "document.querySelectorAll('.navt').forEach(cb=>{cb.addEventListener('change',()=>{"
+         "const vis=cb.checked,tab=cb.dataset.tab;"
+         "post('/api/nav-tab',JSON.stringify({tab:tab,visible:vis})).then(r=>{"
+         "if(!r.ok){cb.checked=!vis;flash('nav-msg',WS.err,true,3500);return;}"
+         "flash('nav-msg',WS.ok,false,2500);"
+         "setTimeout(()=>{location.hash='#webui';location.reload();},350);});});});"
+         "</script>");
+}
+
 static void addPasswordCard(String &h) {
   const bool has = webHasPassword();
   h += F("<div class='card wide'><h2>");
@@ -530,13 +599,7 @@ static void addPasswordCard(String &h) {
 // among the sections and shaped like them, so it is found where the rest of
 // the settings are; it opens that page instead of folding (Nikolai,
 // 04.12.2026: a card inside "Display" was too hidden).
-static void addThemeRow(String &h) {
-  h += F("<a class='sec' href='/theme'><span><b>");
-  h += T(STR_W_C_THEME);
-  h += F("</b><small>");
-  h += T(STR_W_SEC_THEME_SUB);
-  h += F("</small></span></a>");
-}
+
 
 // The zone the device writes every timestamp in, the SD log and the drying
 // day count included. It belongs here rather than next to the log: it
@@ -576,6 +639,43 @@ static void addTimeZoneCard(String &h) {
   h += F("</span></div><span class='msg' id='tz-s'></span></div>");
 }
 
+// The Settings accordions, in a <script> of their own and ahead of the
+// settings script. A script is parsed as a whole: one syntax error anywhere
+// in it (v0.9.3-ng.21 had a literal line break inside a JS string) drops
+// every handler in that block, and when the accordion handlers lived in the
+// settings block that left Status, Backend, Logs and Firmware empty. Kept
+// apart, a fault in a settings control cannot take the sections down too.
+static void addSectionScript(String &h) {
+  h += F("<script>try{"
+         // One section open at a time, and the open one in the address, so a
+         // reload and a link from another page land in it. replaceState adds
+         // no history entry: the back button leaves the page, as before.
+         "const secs=document.querySelectorAll('details.sec');"
+         "function fitFrame(fr){try{const b=fr.contentDocument&&fr.contentDocument.body;"
+         "if(b&&b.scrollHeight>40)fr.style.height=(b.scrollHeight+8)+'px';}catch(e){}}"
+         "function ensureEmbed(d){const u=d.dataset.embed;if(!u)return;"
+         "const w=d.querySelector('.sec-wrap');if(!w||w.querySelector('iframe'))return;"
+         "const fr=document.createElement('iframe');fr.className='sec-frame';fr.src=u;"
+         "fr.addEventListener('load',()=>{fitFrame(fr);"
+         "try{if(window.ResizeObserver&&fr.contentDocument&&fr.contentDocument.body){"
+         "new ResizeObserver(()=>fitFrame(fr)).observe(fr.contentDocument.body);}}catch(e){}"
+         "setInterval(()=>{if(d.open)fitFrame(fr);},600);});"
+         "w.appendChild(fr);}"
+         "secs.forEach(d=>{d.addEventListener('toggle',()=>{"
+         "if(d.open){secs.forEach(o=>{if(o!==d)o.open=false;});"
+         "ensureEmbed(d);"
+         "history.replaceState(null,'','#'+d.dataset.sec);}"
+         "else if(location.hash==='#'+d.dataset.sec)history.replaceState(null,'',location.pathname);});});"
+         "function openHash(){let h=location.hash.replace(/^#/,'');"
+         "if(h==='ota')h='sec-firmware';else if(h==='status'||h==='backend'||h==='logs'||h==='firmware')h='sec-'+h;"
+         "secs.forEach(d=>{if(h&&d.dataset.sec===h){d.open=true;ensureEmbed(d);setTimeout(()=>d.scrollIntoView({behavior:'smooth',block:'start'}),80);}});}"
+         // A link inside the page (#system from the wake switch's lock) opens
+         // its section as a reload does.
+         "openHash();window.addEventListener('hashchange',openHash);"
+         "}catch(e){console.error('sections',e);}"
+         "</script>");
+}
+
 // Its own script. When the pages were split the shared block stayed behind
 // on one of them and every Save button here called a function that was no
 // longer on the page.
@@ -610,13 +710,13 @@ static void addScript(String &h) {
          // A rejected name keeps its message: handing the line back would
          // paint the verdict of the name that is still stored, and that reads
          // as if the bad one had been taken.
-         "$('hn-b').addEventListener('click',()=>{"
+         "if($('hn-b'))$('hn-b').addEventListener('click',()=>{"
          "post('/api/hostname',$('hn').value).then(r=>{poll=0;"
          "flash('hn-s',r.text||WS.err,!r.ok,4000,r.ok?load:null);});});"
          // The box already shows what the user asked for, so a failure has to
          // put it back. A checkbox claiming a state the scale is not in is
          // worse than no answer at all.
-         "$('md').addEventListener('change',()=>{"
+         "if($('md'))$('md').addEventListener('change',()=>{"
          "const want=$('md').checked;"
          "post('/api/mdns',want?'1':'0').then(r=>{"
          "if(!r.ok||!r.json){$('md').checked=!want;"
@@ -634,78 +734,53 @@ static void addScript(String &h) {
          "function setGain(){postFlash('/api/gain',$('gn').value,'gn-s',4000);}"
          // The zone applies the moment it is picked, so there is no Save
          // button to bind: the select is the control.
-         "$('tz').addEventListener('change',()=>{"
+         "if($('tz'))$('tz').addEventListener('change',()=>{"
          "postFlash('/api/timezone',$('tz').value,'tz-s',4000);});"
          // Same shape as the mDNS switch for the four below: the box already
          // shows what was asked for, so a failure has to put it back.
          // doRestart() comes from webShellRestartUi().
          // `rows`: a switch of Spools & scale, whose rows follow it (scRows()).
-         "function bindSwitch(id,url,rows){$(id).addEventListener('change',()=>{"
-         "const want=$(id).checked;"
+         "function bindSwitch(id,url,rows){const el=$(id);if(!el)return;el.addEventListener('change',()=>{"
+         "const want=el.checked;"
          "post(url,want?'1':'0').then(r=>{"
-         "if(!r.ok)$(id).checked=!want;else if(rows)scRows();"
+         "if(!r.ok)el.checked=!want;else if(rows)scRows();"
          "flash(id+'-s',r.ok?WS.ok:WS.err,!r.ok,4000);});});}"
          "bindSwitch('wk','/api/wakeload');"
-         "if(!$('nw').disabled)bindSwitch('nw','/api/nfcwake');"
+         "if($('nw')&&!$('nw').disabled)bindSwitch('nw','/api/nfcwake');"
          "bindSwitch('sf','/api/scalefitted',1);"
          // The two tag families pick a mode; the select already shows the
          // one asked for, so a failure puts the previous one back.
-         "function bindMode(id,url){const el=$(id);let was=el.value;"
+         "function bindMode(id,url){const el=$(id);if(!el)return;let was=el.value;"
          "el.addEventListener('change',()=>{const want=el.value;"
          "post(url,want).then(r=>{if(r.ok){was=want;scRows();}else el.value=was;"
          "flash(id+'-s',r.ok?WS.ok:WS.err,!r.ok,4000);});});}"
          "bindMode('sn','/api/snapmaker');"
          "bindMode('cr','/api/creality');"
          "if($('bp'))bindSwitch('bp','/api/batpercent');"
-         "$('sf-rb').addEventListener('click',doRestart);"
-         "$('ll-b').addEventListener('click',setLimits);"
-         // One section open at a time, and the open one in the address, so a
-         // reload and a link from another page land in it. replaceState adds
-         // no history entry: the back button leaves the page, as before.
-         "const secs=document.querySelectorAll('details.sec');"
-         "function fitFrame(fr){try{const b=fr.contentDocument&&fr.contentDocument.body;"
-         "if(b&&b.scrollHeight>40)fr.style.height=(b.scrollHeight+8)+'px';}catch(e){}}"
-         "function ensureEmbed(d){const u=d.dataset.embed;if(!u)return;"
-         "const w=d.querySelector('.sec-wrap');if(!w||w.querySelector('iframe'))return;"
-         "const fr=document.createElement('iframe');fr.className='sec-frame';fr.src=u;"
-         "fr.addEventListener('load',()=>{fitFrame(fr);"
-         "try{if(window.ResizeObserver&&fr.contentDocument&&fr.contentDocument.body){"
-         "new ResizeObserver(()=>fitFrame(fr)).observe(fr.contentDocument.body);}}catch(e){}"
-         "setInterval(()=>{if(d.open)fitFrame(fr);},600);});"
-         "w.appendChild(fr);}"
-         "secs.forEach(d=>{d.addEventListener('toggle',()=>{"
-         "if(d.open){secs.forEach(o=>{if(o!==d)o.open=false;});"
-         "ensureEmbed(d);"
-         "history.replaceState(null,'','#'+d.dataset.sec);}"
-         "else if(location.hash==='#'+d.dataset.sec)history.replaceState(null,'',location.pathname);});});"
-         "function openHash(){let h=location.hash.replace(/^#/,'');"
-         "if(h==='ota')h='sec-firmware';else if(h==='status'||h==='backend'||h==='logs'||h==='firmware')h='sec-'+h;"
-         "secs.forEach(d=>{if(h&&d.dataset.sec===h){d.open=true;ensureEmbed(d);setTimeout(()=>d.scrollIntoView({behavior:'smooth',block:'start'}),80);}});}"
-         // A link inside the page (#system from the wake switch's lock) opens
-         // its section as a reload does.
-         "openHash();window.addEventListener('hashchange',openHash);"
-         "$('gn-b').addEventListener('click',setGain);"
+         "if($('sf-rb'))$('sf-rb').addEventListener('click',doRestart);"
+         "if($('ll-b'))$('ll-b').addEventListener('click',setLimits);"
+         "if($('gn-b'))$('gn-b').addEventListener('click',setGain);"
          "const EN_OFF=");
   h += jsStr(T(STR_SLIDER_OFF));
   h += F(";"
          "function enLbl(el,mx){const v=+el.value;el.nextElementSibling.textContent=v>mx?EN_OFF:(v+' min');}"
-         "$('br-b').addEventListener('click',()=>postFlash('/api/brightness',$('br').value,'br-s'));"
+         "if($('br-b'))$('br-b').addEventListener('click',()=>postFlash('/api/brightness',$('br').value,'br-s'));"
          "bindSwitch('snd','/api/sound');"
          "function setLay(isNg){post('/api/layout',isNg?'1':'0').then(r=>{"
          "if(r.ok){$('ly-ng').setAttribute('aria-pressed',isNg?'true':'false');"
          "$('ly-dt').setAttribute('aria-pressed',isNg?'false':'true');}"
          "flash('ly-msg',r.ok?WS.ok:WS.err,!r.ok,3500);});}"
-         "$('ly-ng').addEventListener('click',()=>setLay(true));"
-         "$('ly-dt').addEventListener('click',()=>setLay(false));"
-         "$('ly-clk').addEventListener('change',()=>{"
+         "if($('ly-ng'))$('ly-ng').addEventListener('click',()=>setLay(true));"
+         "if($('ly-dt'))$('ly-dt').addEventListener('click',()=>setLay(false));"
+         "if($('ly-clk'))$('ly-clk').addEventListener('change',()=>{"
          "const on=$('ly-clk').checked;"
          "post('/api/clock',on?'1':'0').then(r=>{"
          "if(!r.ok)$('ly-clk').checked=!on;"
          "flash('ly-msg',r.ok?WS.ok:WS.err,!r.ok,3500);});});"
-         "$('en-b').addEventListener('click',()=>{"
+         "if($('en-b'))$('en-b').addEventListener('click',()=>{"
          "const d=+$('en-dim').value,o=+$('en-off').value,s=+$('en-slp').value;"
          "postFlash('/api/energy',JSON.stringify({dim:d>15?0:d,off:o>30?0:o,sleep:s>120?0:s}),'en-s');});"
-         "$('lng').addEventListener('change',()=>{"
+         "if($('lng'))$('lng').addEventListener('change',()=>{"
          "post('/api/language',$('lng').value).then(r=>{"
          "flash('lng-s',r.ok?WS.ok:WS.err,!r.ok,3000);if(r.ok)setTimeout(()=>location.reload(),350);});});"
          "function sendPw(dis){"
@@ -728,7 +803,7 @@ static void addScript(String &h) {
                                 : "Factory reset started — device is restarting…"));
   h += F(";"
          "if($('fr-b'))$('fr-b').addEventListener('click',()=>{"
-         "if(!confirm(FR_ASK+'\n\n'+FR_MSG))return;"
+         "if(!confirm(FR_ASK+'\\n\\n'+FR_MSG))return;"
          "$('fr-b').disabled=true;"
          "post('/api/factory-reset','CONFIRM').then(r=>{"
          "if(r.ok)flash('fr-s',FR_OK,false,15000);"
@@ -769,14 +844,30 @@ static String body() {
   addWakeCard(h);
   addEnergyCard(h);
   sectionClose(h);
-  addThemeRow(h);
+  addEmbedSection(h, "themes", "/theme?embed=1",
+                  g_lang == LANG_DE ? "Designs" : g_lang == LANG_FR ? "Thèmes" : "Themes",
+                  g_lang == LANG_DE ? "Farbschema, eigene Farben & Vorschau"
+                  : g_lang == LANG_FR ? "Palette, couleurs personnalisées et aperçu"
+                                      : "Colour scheme, own colours & preview");
+  sectionOpenText(h, "webui", "WebUI",
+                  g_lang == LANG_DE ? "Web-Passwort & Navigations-Reiter"
+                  : g_lang == LANG_FR ? "Mot de passe web et onglets de navigation"
+                                      : "Web password & navigation tabs");
+  addPasswordCard(h);
+  addNavTabsCard(h);
+  sectionClose(h);
   sectionOpen(h, "system", STR_TILE_SYSTEM, STR_W_SEC_SYSTEM_SUB);
   addLanguageCard(h);
   addTimeZoneCard(h);
-  addPasswordCard(h);
   nfcResetCard(h);
-  configBackupCard(h);
+  addRebootCard(h);
   addFactoryResetCard(h);
+  sectionClose(h);
+  sectionOpenText(h, "backup", "Backup & Restore",
+                  g_lang == LANG_DE ? "Einstellungen sichern & wiederherstellen (JSON)"
+                  : g_lang == LANG_FR ? "Sauvegarde et restauration des réglages (JSON)"
+                                      : "Settings backup & restore (JSON)");
+  configBackupCard(h);
   sectionClose(h);
   if (webGateOpen(GATE_MAINT)) {
     addEmbedSection(h, "logs", "/logs?embed=1", T(STR_W_NAV_LOGS),
@@ -791,11 +882,13 @@ static String body() {
   h += F("</div>");
   h += webShellLinks();
   h += webShellRestartUi();
+  addSectionScript(h);
   addScript(h);
   tagOptsScript(h);
   configScaleScript(h);
   nfcResetScript(h);
   configBackupScript(h);
+  addWebUiScript(h);
   return h;
 }
 
