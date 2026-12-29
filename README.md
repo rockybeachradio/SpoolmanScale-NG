@@ -3,7 +3,6 @@
 Details about everything added or improved can be found below and in the release notes.<br>
 <br>
 
-Default branch: `main` – https://github.com/rockybeachradio/SpoolmanScale-NG/tree/main <br>
 Upstream mirror branch: `upstream` – tracks `Niko11111/SpoolmanScale` (`main`) 1:1 so new upstream releases can be merged cleanly into `main`.<br>
 <br>
 
