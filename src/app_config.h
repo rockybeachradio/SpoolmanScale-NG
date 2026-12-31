@@ -1,6 +1,6 @@
 #pragma once
 
-#define FW_VERSION "v0.9.3-ng.25"
+#define FW_VERSION "v0.9.3-ng.26"
 #define REPO_URL "https://github.com/rockybeachradio/SpoolmanScale-NG"
 
 // Backlight PWM duty on GPIO45, 8 bit, straight through to LovyanGFX. Not a

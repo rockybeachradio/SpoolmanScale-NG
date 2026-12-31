@@ -260,6 +260,10 @@ class BackendHttp : private BackendTlsHolder, public HTTPClient {
   bool priority_ = false;
   bool live_weight_ = false;
   bool queue_failed_ = false;
+  // Not sent because of a background limit or a busy queue: the send answers
+  // BACKEND_HTTP_DEFERRED.
+  bool postponed_ = false;
+  bool interactive_ = true;
   void newAnswer();
   void noteRefusal();
   void settle();

@@ -1,3 +1,4 @@
+#include "interval_screen.h"
 #include "filaman_options_screen.h"
 #include "navigation.h"
 #include "app/app_state.h"
@@ -33,5 +34,7 @@ void buildFilaManOptionsScreen() {
       show_backend_pending = true;
     });
 
-  addSettingRows(buildOptionList(scr_filaman_options));
+  lv_obj_t* flm_opts = buildOptionList(scr_filaman_options);
+  addSettingRows(flm_opts);
+  addIntervalRow(flm_opts);
 }

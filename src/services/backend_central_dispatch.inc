@@ -24,10 +24,15 @@ bool BackendHttp::beginCentral(const String& url) {
   endpoint_db_ = url.indexOf("/filamentdb/") >= 0;
   priority_ = url.endsWith("/heartbeat");
   live_weight_ = url.indexOf("scale-reading") >= 0 || url.indexOf("/weight/live") >= 0;
+  postponed_ = false;
+  interactive_ = backendRequestInteractive();
   if (!takeSerial()) {
-    guard_refused_ = HTTPC_ERROR_CONNECTION_REFUSED;
-    _returnCode = guard_refused_;
-    return false;
+    // Another request held the queue for too long. Nothing was asked of the
+    // server, so this is "postponed", not "connection refused".
+    postponed_ = true;
+    deferred_ = true;
+    guard_refused_ = 0;
+    return true;
   }
   // A cached answer needs neither DNS nor a connection. Headers are added
   // after begin(), so the exact cache entry is selected when sending.
@@ -48,10 +53,21 @@ bool BackendHttp::beginCentral(const String& url) {
 bool BackendHttp::openCentral() {
   const String& url = url_;
   queue_failed_ = false;
-  guard_refused_ = guardEvaluate(guard_key_, guard_tls_, true, false, priority_);
+  guard_refused_ = guardEvaluate(guard_key_, guard_tls_, true, false, priority_, interactive_);
   if (guard_tls_ && guard_refused_ == HTTPC_ERROR_TOO_LESS_RAM && backendHttpsBusy())
     guard_refused_ = 0;
   if (guard_refused_) {
+    if (guard_refused_ == BACKEND_HTTP_DEFERRED) {
+      // A background limit: answer later from the send, without a connection.
+      noteRefusal();
+      settle();
+      newAnswer();
+      postponed_ = true;
+      deferred_ = true;
+      guard_refused_ = 0;
+      if (!collecting_) collectHeaders(nullptr, 0);
+      return true;
+    }
     noteRefusal();
     settle();
     newAnswer();
@@ -88,9 +104,14 @@ bool BackendHttp::openCentral() {
     ok = beginInner(url);
   }
   if (!ok) {
-    if (!queue_failed_) {
-      guardRecord(guard_key_, HTTPC_ERROR_CONNECTION_REFUSED);
+    if (queue_failed_) {
+      // Waited too long for the connection another request holds.
+      postponed_ = true;
+      deferred_ = true;
+      guard_refused_ = 0;
+      return true;
     }
+    guardRecord(guard_key_, HTTPC_ERROR_CONNECTION_REFUSED);
     guard_refused_ = HTTPC_ERROR_CONNECTION_REFUSED;
   }
   return ok;
@@ -98,7 +119,13 @@ bool BackendHttp::openCentral() {
 
 int BackendHttp::centralDispatch(const char* type, uint8_t* payload, Stream* stream,
                                  size_t size, bool fromStream) {
-  if (!takeSerial()) { _returnCode = HTTPC_ERROR_CONNECTION_REFUSED; return _returnCode; }
+  if (postponed_) {
+    postponed_ = false;
+    deferred_ = false;
+    _returnCode = BACKEND_HTTP_DEFERRED;
+    return _returnCode;
+  }
+  if (!takeSerial()) { _returnCode = BACKEND_HTTP_DEFERRED; return _returnCode; }
   finishCapture();
   discardReplay();
   cache_replayed_ = false;
@@ -113,6 +140,9 @@ int BackendHttp::centralDispatch(const char* type, uint8_t* payload, Stream* str
     idx = statsIndex(type, url_.c_str());
     if (read && !no_pool_) {
       CacheEntry* c = cacheFind(capture_key_);
+      // A user action asks the server again instead of repeating a stored
+      // failure or "not found".
+      if (c && interactive_ && (c->code < 200 || c->code >= 300)) c = nullptr;
       if (c) {
         capture_stream_.replay = true;
         capture_stream_.body = c->body;
@@ -142,6 +172,11 @@ int BackendHttp::centralDispatch(const char* type, uint8_t* payload, Stream* str
     const bool ok = openCentral();
     if (_headers.length() == 0) _headers = saved;
     if (!ok) { _returnCode = guard_refused_; return guard_refused_; }
+    if (postponed_) {
+      postponed_ = false;
+      _returnCode = BACKEND_HTTP_DEFERRED;
+      return _returnCode;
+    }
   }
 
   // Throttle reads and nonessential telemetry. User writes and heartbeats
@@ -159,7 +194,7 @@ int BackendHttp::centralDispatch(const char* type, uint8_t* payload, Stream* str
       const bool allowed = e.rate.allow(now, warn);
       attempted = e.rate.count + 1;
       snprintf(name, sizeof(name), "%s", e.name);
-      if (!allowed && safety) {
+      if (!allowed && safety && !interactive_) {
         throttle = true;
         ++e.suppressed;
       } else if (!allowed && warn) warnWrite = true;
@@ -170,7 +205,8 @@ int BackendHttp::centralDispatch(const char* type, uint8_t* payload, Stream* str
     else if (warnWrite) logSDf("Backend: %s called %d times in 60 s, high write rate", name, attempted);
   }
   if (throttle) {
-    _returnCode = HTTPC_ERROR_CONNECTION_REFUSED;
+    logSDf("Backend: %s postponed by the background limit, tried again later", name);
+    _returnCode = BACKEND_HTTP_DEFERRED;
     return _returnCode;
   }
 
@@ -193,6 +229,10 @@ int BackendHttp::centralDispatch(const char* type, uint8_t* payload, Stream* str
   if (onLoopTask()) s_loop_net_ms += elapsed;
   guardAfter(code);
   statsResult(idx, code);
+  // A real failure of the backend asks for a health check right away.
+  if (code < 0 && code != BACKEND_HTTP_DEFERRED && !priority_ &&
+      sameServerAddress(backendBaseUrl(), _host.c_str(), _port))
+    backendHealthCheckSoon();
   if (!name[0]) endpointName(type, url_.c_str(), name, sizeof(name));
   logSDf("Backend: %s -> HTTP %d (%u ms)", name, code, (unsigned)elapsed);
 

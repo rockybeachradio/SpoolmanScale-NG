@@ -1,3 +1,4 @@
+#include "interval_screen.h"
 #include "spoolman_options_screen.h"
 #include "navigation.h"
 #include "app/app_state.h"
@@ -33,5 +34,7 @@ void buildSpoolmanOptionsScreen() {
       show_backend_pending = true;
     });
 
-  addSettingRows(buildOptionList(scr_spoolman_options));
+  lv_obj_t* sp_opts = buildOptionList(scr_spoolman_options);
+  addSettingRows(sp_opts);
+  addIntervalRow(sp_opts);
 }

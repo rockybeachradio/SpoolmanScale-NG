@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "filament_db.h"
 
 #include <Arduino.h>
@@ -342,8 +343,10 @@ static const char* jobName(FdbJob job) {
   return job == FDB_JOB_INDEX ? "index" : job == FDB_JOB_PAIRS ? "materials" : "entries";
 }
 
+static volatile bool s_started_background = false;
 static void fdbTask(void* arg) {
   (void)arg;
+  backendTaskClassAdopt(s_started_background);
   const uint32_t t0 = millis();
   runJob();
   logSDf("Filament DB: %s done in %lu ms, code=%d, %u bytes, %d makers, %d pairs, %d entries, stack left %u",
@@ -371,6 +374,7 @@ static bool startTask(FdbJob job) {
   s_gen   = backendGeneration();
   snprintf(s_base, sizeof(s_base), "%s", backendFdbBaseUrl());
   s_state = FDB_RUNNING;   // before the task exists: it may finish at once
+  s_started_background = backendTaskClassBackground();
   if (xTaskCreatePinnedToCore(fdbTask, "filamentdb", FDB_STACK_BYTES, nullptr,
                               FDB_PRIORITY, nullptr, FDB_CORE) != pdPASS) {
     s_state = FDB_IDLE;

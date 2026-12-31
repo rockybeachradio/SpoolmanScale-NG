@@ -17,6 +17,9 @@
 #include "services/server_refusal.h"
 #include "services/worker_heap.h"
 #include "services/backend_guard_rules.h"
+#include "services/backend_request_class.h"
+#include "services/backend_intervals.h"
+#include "services/server_refusal_rules.h"
 #include "services/loop_task.h"
 #include <esp_heap_caps.h>
 #include "lwip/netdb.h"
@@ -641,7 +644,8 @@ bool backendBackgroundReady(const char* url) {
 }
 
 // Returns 0 when the request may go; otherwise the error to give the caller.
-static int guardEvaluate(uint32_t key, bool tls, bool write, bool consume, bool priority = false) {
+static int guardEvaluate(uint32_t key, bool tls, bool write, bool consume, bool priority = false,
+                         bool interactive = true) {
   const uint32_t now = millis();
   if (!heapCheck(tls, false)) return HTTPC_ERROR_TOO_LESS_RAM;
   int result = 0;
@@ -650,15 +654,19 @@ static int guardEvaluate(uint32_t key, bool tls, bool write, bool consume, bool 
   bool log_budget = false;
   portENTER_CRITICAL(&s_guard_mux);
   BackendCircuit* c = circuitFor(key);
-  if (c->blocked(now) && !priority) {
-    result = HTTPC_ERROR_CONNECTION_REFUSED;
-  } else if (!write && s_loop_budget_active && onLoopTask() && s_loop_net_ms >= BACKEND_LOOP_PASS_BUDGET_MS) {
-    result = HTTPC_ERROR_READ_TIMEOUT;
+  if (c->blocked(now) && !priority && !interactive) {
+    // Paused locally after earlier failures: nothing was asked now, so this
+    // is postponed, not a fresh "connection refused".
+    result = BACKEND_HTTP_DEFERRED;
+  } else if (!interactive && !write && s_loop_budget_active && onLoopTask() && s_loop_net_ms >= BACKEND_LOOP_PASS_BUDGET_MS) {
+    result = BACKEND_HTTP_DEFERRED;
     if (!s_loop_budget_logged) { s_loop_budget_logged = true; log_budget = true; }
   } else {
     const bool ok = consume ? s_bucket.take(now, write) : s_bucket.available(now, write);
-    if (!ok) {
-      result = HTTPC_ERROR_CONNECTION_REFUSED;
+    if (!ok && interactive) {
+      // User actions are never held back by the global limit.
+    } else if (!ok) {
+      result = BACKEND_HTTP_DEFERRED;
       if (consume) {
         s_rate_dropped++;
         if (!s_rate_logged || (uint32_t)(now - s_rate_log_ms) >= 60000UL) {
@@ -705,11 +713,15 @@ int BackendHttp::guardBefore(const char* type) {
   guard_write_ = write;
   const bool reserved = write && !live_weight_;
   int refused = guard_refused_;
-  if (!refused && !write && endpoint_key_) {
+  if (!refused && !interactive_ && !write && endpoint_key_) {
     portENTER_CRITICAL(&s_guard_mux);
     const uint32_t now = millis();
     for (auto& e : s_endpoints) {
-      if (e.key == endpoint_key_ && e.blocked(now)) { refused = e.code; break; }
+      if (e.key == endpoint_key_ && e.blocked(now)) {
+        // Remembered failure, not asked again: postponed for the caller.
+        refused = BACKEND_HTTP_DEFERRED;
+        break;
+      }
     }
     bool log = false;
     if (refused && (!s_dedup_logged || (uint32_t)(now - s_dedup_log_ms) >= 60000UL)) {
@@ -731,7 +743,7 @@ int BackendHttp::guardBefore(const char* type) {
         vTaskDelay(pdMS_TO_TICKS(100));
       }
     }
-    refused = guardEvaluate(guard_key_, guard_tls_, reserved, true, priority_);
+    refused = guardEvaluate(guard_key_, guard_tls_, reserved, true, priority_, interactive_);
   }
   if (refused) { _returnCode = refused; return refused; }
   if (guard_tls_) {

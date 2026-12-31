@@ -10,6 +10,7 @@
 #include "services/backend_api.h"
 #include "services/server_refusal.h"
 #include "services/backend_guard_rules.h"
+#include "services/backend_request_class.h"
 #include "app/backend_switch.h"
 
 static bool s_popup_pending        = false;
@@ -63,6 +64,8 @@ bool serverReachHeartbeat(int code, bool ok) {
 }
 
 int serverReachNote(int code, bool user_action) {
+  // Postponed by a background limit or a busy queue: not a server failure.
+  if (backendIsDeferred(code)) return code;
   serverRefusalNote(code, user_action);
   if (!serverReachIsNetworkFailure(code)) return code;
 

@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "ui/db_pick_screen.h"
 
 #include <Arduino.h>
@@ -907,6 +908,15 @@ static void collectLoad() {
   if (job != s_wait) return;
   s_wait = FDB_JOB_NONE;
   linkWaitCardHide();
+  if (backendIsDeferred(code) && current) {
+    // Not sent yet: start the same load again instead of reporting a failure.
+    logSDf("DbPick: load %d postponed, started again", (int)job);
+    s_wait = job;
+    linkWaitCardShow();
+    if (startJob(job)) return;
+    s_wait = FDB_JOB_NONE;
+    linkWaitCardHide();
+  }
   if (code != 200 || !current) {
     logSDf("DbPick: load %d failed, code %d, current %d", (int)job, code, (int)current);
     // Back from the message leads to the makers.

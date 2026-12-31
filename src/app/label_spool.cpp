@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 // ArduinoJson ahead of lang.h, whose T() macro it would otherwise meet.
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
@@ -269,7 +270,9 @@ struct DateJob {
 };
 static DateJob s_job;
 
+static volatile bool s_started_background = false;
 static void dateTask(void*) {
+  backendTaskClassAdopt(s_started_background);
   if (s_job.want_link) labelLinkFetchAt(s_job.at, s_job.gen, &s_job.link);
   s_job.ok = fetchDates(s_job.at.base, s_job.id, &s_job.extras);
   __sync_synchronize();
@@ -293,6 +296,7 @@ static bool startDateJob(int id) {
   s_job.want_link = labelLinkDue();
   s_job_done = false;
   s_job_running = true;
+  s_started_background = backendTaskClassBackground();
   if (xTaskCreatePinnedToCore(dateTask, "labeldates", LABEL_DATE_STACK_BYTES, nullptr,
                               LABEL_DATE_PRIORITY, nullptr, LABEL_DATE_CORE) != pdPASS) {
     s_job_running = false;

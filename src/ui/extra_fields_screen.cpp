@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "extra_fields_screen.h"
 #include "navigation.h"
 #include "app/app_state.h"
@@ -355,7 +356,7 @@ void checkAndCreateExtraFields(bool create_missing) {
   Serial.printf("Extra fields GET: %d\n", code);
 
   // Spoolman not reachable
-  if (code < 0 || (code != 200 && code != 0)) {
+  if (!backendIsDeferred(code) && (code < 0 || (code != 200 && code != 0))) {
     char buf[96];
     backendText(T(STR_SPOOLMAN_FAIL), buf, sizeof(buf));
     setVerdictError(buf);

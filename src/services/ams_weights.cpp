@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "ams_weights.h"
 
 #include <Arduino.h>
@@ -24,8 +25,10 @@ static AmsWeightsResult         s_res;
 static AmsSlotSpool             s_bay[AMS_WEIGHTS_MAX];
 static uint8_t                  s_bay_count = 0;
 
+static volatile bool s_started_background = false;
 static void amsWeightsTask(void* arg) {
   (void)arg;
+  backendTaskClassAdopt(s_started_background);
   // One request for the whole printer: which spool sits in which bay.
   AmsSlotSpool assigned[AMS_WEIGHTS_MAX];
   uint8_t assigned_count = 0;
@@ -125,6 +128,7 @@ bool amsWeightsStart(int printer_id, const AmsSlotState& st) {
   s_res.printer_id = printer_id;
 
   s_state = AWS_RUNNING;
+  s_started_background = backendTaskClassBackground();
   BaseType_t ok = xTaskCreatePinnedToCore(amsWeightsTask, "amsweights",
                                           AMS_WEIGHTS_STACK_BYTES, nullptr,
                                           AMS_WEIGHTS_PRIORITY, nullptr,

@@ -1,3 +1,6 @@
+#include "ui/interval_screen.h"
+#include "services/backend_intervals.h"
+#include "services/backend_request_class.h"
 #include "services/backend_guard_rules.h"
 #include "app_loop.h"
 
@@ -560,6 +563,7 @@ static void amsMainAssignRun() {
 }
 
 void appLoop() {
+  intervalScreenTick();
   // Overwritten every pass, so a crumb from a marked section only stands while
   // that section runs. Three stores and a short copy into RTC memory.
   crumbSet("loop");
@@ -715,11 +719,12 @@ void appLoop() {
   // Asks again while an unknown tag sits on the pad, so linking it in a
   // browser shows up here without lifting the spool off and back on.
   perfSection("recheck");
-  spoolmanRecheckTick();
+  { BackendBackgroundScope background; spoolmanRecheckTick(); }
   // Collects the inventory an unknown tag's lookup handed to the backend
   // worker, and reads the verdict out of it.
   perfSection("lookup");
   lookupScanTick();
+  querySpoolmanByIdTick();
   perfSection("sdlog");
   sdLoggerTick();
   // Keeps a sector erased ahead of the ring in flash, so a log line never
@@ -730,11 +735,11 @@ void appLoop() {
   webJobsTick();
   // Gives the kept spool list back once it is too old or was called off. Two
   // comparisons while there is none.
-  spoolCacheTick();
+  { BackendBackgroundScope background; spoolCacheTick(); }
   // The same for the identifiers the last full scan saw, which live two
   // minutes, and for an index a lookup opened and left unfinished.
   // Not while a scan still has to add its archive pass to an index it opened.
-  if (!lookupScanBusy()) uidIndexTick();
+  if (!lookupScanBusy()) { BackendBackgroundScope background; uidIndexTick(); }
   // And once the spool is known, whether the tag still says the same thing it
   // does. Costs a request only while the switch for it is on.
   tagMismatchTick();
@@ -745,10 +750,10 @@ void appLoop() {
   // Background update check. Cheap: a few comparisons per pass, and the actual
   // request happens in its own task on the other core.
   perfSection("updchk");
-  updateCheckTick();
-  bambuCatalogSyncTick();
-  dryingSyncTick();
-  driedMigrateTick();
+  { BackendBackgroundScope background; updateCheckTick(); }
+  { BackendBackgroundScope background; bambuCatalogSyncTick(); }
+  { BackendBackgroundScope background; dryingSyncTick(); }
+  { BackendBackgroundScope background; driedMigrateTick(); }
   backendConnTick();
 
   firmwareStampTick();
@@ -1269,7 +1274,7 @@ void appLoop() {
   perfSection("ams");
   amsDetailBatchTick();
   amsPickTick();
-  amsPresenceTick();
+  { BackendBackgroundScope background; amsPresenceTick(); }
   // Watches the reader for the tag on the other flange while its question
   // stands. It has to run every pass, not only when something happened: the
   // countdown is what it is mostly doing.
@@ -1916,18 +1921,34 @@ void appLoop() {
       health_gen = backendGeneration();
       health_failures = 0;
     }
-    const uint32_t health_wait = backendBackoffMs(30000U, health_failures, 180000U);
+    uint32_t health_wait = backendHealthIntervalMs();
+    if (health_failures) {
+      // After a failure ask sooner than usual, backing off up to three minutes.
+      const uint32_t retry = backendBackoffMs(30000U, health_failures, 180000U);
+      if (retry < health_wait) health_wait = retry;
+    }
+    if (backendHealthCheckSoonTake()) {
+      // A request or heartbeat failed: check now.
+      last_sm_check_ms = millis() - health_wait;
+    }
     if (millis() - last_sm_check_ms >= health_wait && !isSpoolFlowIdInputOpen() &&
         !backendExternalHeapReady(backendUrlIsHttps(backendBaseUrl()))) {
       // Low memory says nothing about the server: keep the state and ask later.
       last_sm_check_ms = millis();
     } else if (millis() - last_sm_check_ms >= health_wait && !isSpoolFlowIdInputOpen()) {
       last_sm_check_ms = millis();
+      BackendBackgroundScope background;
       int code = backendGetHealthCode(backendBaseUrl(), 10000);
+      // Held back by a background limit: nothing was asked, nothing is known.
+      if (backendIsDeferred(code)) code = 0;
+      const bool health_deferred = (code == 0);
       bool was_reachable = sm_reachable;
       const bool health_ok = (code == 200);
       const bool heartbeat_primary = backendIsFilaMan() && filamanDeviceToken()[0];
-      if (health_ok) {
+      if (health_deferred) {
+        // Try again on the next pass instead of counting a failure.
+        last_sm_check_ms = millis() - health_wait + 5000U;
+      } else if (health_ok) {
         sm_reachable = true;
         if (!heartbeat_primary) serverReachHeartbeat(code, true);
         health_failures = 0;
@@ -1968,8 +1989,9 @@ void appLoop() {
     if (hb_gen != backendGeneration()) { hb_gen = backendGeneration(); hb_failures = 0; }
     // Keep the minute interval for the first failures so an outage is
     // confirmed after two minutes; afterwards back off to at most three.
-    const uint32_t hb_wait = hb_failures < 3 ? 60000U
-                             : backendBackoffMs(60000U, (uint8_t)(hb_failures - 1), 180000U);
+    const uint32_t hb_base = backendHeartbeatIntervalMs();
+    const uint32_t hb_wait = hb_failures < 3 ? hb_base
+                             : backendBackoffMs(hb_base, (uint8_t)(hb_failures - 1), hb_base > 180000U ? hb_base : 180000U);
     static unsigned long hb_deferred_since = 0;
     const bool hb_due = last_hb_ms == 0 || millis() - last_hb_ms >= hb_wait;
     bool hb_deferred = false;
@@ -1982,13 +2004,21 @@ void appLoop() {
     if (hb_due && !hb_deferred) {
       hb_deferred_since = 0;
       last_hb_ms = millis();
+      BackendBackgroundScope background;
       int code = filamanHeartbeat(backendBaseUrl(), filamanDeviceToken(),
                                   wifiManagerLocalIP().toString().c_str(), 10000);
       bool ok = (code == 200);
-      if (ok) hb_failures = 0;
-      else if (hb_failures < 255) hb_failures++;
+      const bool hb_postponed = backendIsDeferred(code);
+      if (hb_postponed) {
+        // Not sent: no verdict on the server, ask again shortly.
+        last_hb_ms = millis() - hb_wait + 5000U;
+      } else if (ok) hb_failures = 0;
+      else {
+        if (hb_failures < 255) hb_failures++;
+        backendHealthCheckSoon();
+      }
       const bool hb_was_reachable = sm_reachable;
-      serverReachHeartbeat(code, ok);
+      if (!hb_postponed) serverReachHeartbeat(code, ok);
       if (ok) sm_reachable = true;
       if (sm_reachable != hb_was_reachable) {
         updateHeaderStatus();
@@ -1996,7 +2026,7 @@ void appLoop() {
         else serverReachLost();
       }
       // Only log on change, a line every minute would drown the log.
-      if (ok != last_hb_ok) {
+      if (!hb_postponed && ok != last_hb_ok) {
         logSDf("FilaMan: heartbeat %s (HTTP %d)", ok ? "OK" : "FAILED", code);
         last_hb_ok = ok;
       }
@@ -2016,7 +2046,7 @@ void appLoop() {
   // and tag removal. Paces itself, so it is called unconditionally and costs
   // a mode check on the passes where it has nothing to do.
   perfSection("bambuddy");
-  bambuddyDeviceTick();
+  { BackendBackgroundScope background; bambuddyDeviceTick(); }
 
   // The one owner of port 80. Derived from the conditions once a second, so
   // a flipped master switch, a backend switch, a freshly entered device

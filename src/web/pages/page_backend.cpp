@@ -1,3 +1,4 @@
+#include "services/backend_intervals.h"
 // Backend: where the inventory lives and, where one is needed, how to get in.
 //
 // The path is deliberately neutral. It used to be "/backend" named
@@ -189,7 +190,31 @@ static String body() {
     } }
   h += F("</select><span class='msg' id='tk-s'></span></div><span class='hint'>");
   h += T(STR_W_TLS_KEEP_HINT);
-  h += F("</span></div><div class='rows' style='margin-top:16px'><div class='row'>"
+  h += F("</span>");
+  // Background intervals, the same three as on the display.
+  h += F("<div class='field' style='margin-top:14px'><label>");
+  h += T(STR_BG_TITLE);
+  h += F("</label>");
+  for (uint8_t i = 0; i < BG_INTERVAL_COUNT; ++i) {
+    const BackendInterval w = (BackendInterval)i;
+    const int names[BG_INTERVAL_COUNT] = { STR_BG_HEALTH, STR_BG_HEARTBEAT, STR_BG_AMS };
+    char id[8]; snprintf(id, sizeof(id), "bg%u", (unsigned)i);
+    h += F("<div class='inrow' style='margin-top:6px'><span style='flex:1'>");
+    h += T(names[i]);
+    h += F("</span><input type='number' id='"); h += id;
+    h += F("' min='"); h += backendIntervalMin(w);
+    h += F("' max='"); h += backendIntervalMax(w);
+    h += F("' value='"); h += backendIntervalSeconds(w);
+    h += F("' style='max-width:100px'> s<span class='msg' id='"); h += id; h += F("-s'></span></div>");
+    if (w == BG_AMS && backendAmsEffectiveMs() / 1000U != backendIntervalSeconds(w)) {
+      char eff[64];
+      snprintf(eff, sizeof(eff), T(STR_BG_EFFECTIVE_FMT), (unsigned)backendIntervalSeconds(w),
+               (unsigned)(backendAmsEffectiveMs() / 1000U));
+      h += F("<span class='hint'>"); h += eff; h += F("</span>");
+    }
+  }
+  h += F("<span class='hint'>"); h += T(STR_BG_HINT); h += F("</span></div>");
+  h += F("<div><div class='rows' style='margin-top:16px'><div class='row'>"
          "<span class='k'>URL</span><span class='v mono'>");
   h += htmlEsc(backendBaseUrl());
   h += F("</span></div><div class='row'><span class='k'>");
@@ -416,6 +441,8 @@ static String body() {
          "postFlash('/api/tls',$('ti').checked?'1':'0','ti-s');});"
          "$('tk').addEventListener('change',function(){"
          "postFlash('/api/tlskeep',$('tk').value,'tk-s');});"
+          "['bg0','bg1','bg2'].forEach(function(id,i){if($(id))$(id).addEventListener('change',function(){"
+          "postFlash('/api/bginterval',i+'='+$(id).value,id+'-s');});});"
          // Spoolman's access. The secret field shows underscores for a stored
          // one; sending those would replace it with them, so "0" keeps it and
          // "1" puts a new one in front of what was typed.
@@ -675,6 +702,27 @@ static void routes(WebServer &srv) {
     const bool on = srv.arg("plain") == "1";
     backendSetTlsInsecure(on);
     logSDf("Web: backend certificate check %s", on ? "off" : "on");
+    srv.send(200, "text/plain", T(STR_W_SAVED));
+  });
+
+  // Background intervals: "<index>=<seconds>". Changes behaviour: settings.
+  srv.on("/api/bginterval", HTTP_POST, [&srv]() {
+    if (!webRequire(srv, GATE_CONFIG, T(STR_W_NAV_BACKEND))) return;
+    const String body = srv.arg("plain");
+    const int eq = body.indexOf('=');
+    const int idx = eq > 0 ? body.substring(0, eq).toInt() : -1;
+    if (idx < 0 || idx >= BG_INTERVAL_COUNT || eq < 0) {
+      srv.send(400, "text/plain", "bad interval");
+      return;
+    }
+    const BackendInterval w = (BackendInterval)idx;
+    const long v = body.substring(eq + 1).toInt();
+    if (v < (long)backendIntervalMin(w) || v > (long)backendIntervalMax(w)) {
+      srv.send(400, "text/plain", "out of range");
+      return;
+    }
+    backendIntervalSet(w, (uint32_t)v);
+    logSDf("Web: %s interval %ld s", backendIntervalKey(w), v);
     srv.send(200, "text/plain", T(STR_W_SAVED));
   });
 

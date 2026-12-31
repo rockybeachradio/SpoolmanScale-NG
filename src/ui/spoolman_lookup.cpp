@@ -1,4 +1,5 @@
 #include "services/backend_http.h"
+#include "services/backend_request_class.h"
 #include <strings.h>
 #include "spoolman_lookup.h"
 #include "spoolman_lookup_internal.h"
@@ -603,6 +604,8 @@ void showSpoolRemaining() {
 }
 
 
+static int s_by_id_retry = 0;
+
 void querySpoolmanById(int spool_id) {
   if (!wifi_ok) return;
   Serial.printf("querySpoolmanById: ID=%d\n", spool_id);
@@ -615,6 +618,14 @@ void querySpoolmanById(int spool_id) {
   // Reached after something the user did - a link, a copy, a reactivation -
   // so a server that is gone gets the popup every time.
   int code = serverReachNote(backendGetSpoolJson(cfg_spoolman_base, spool_id, doc, 8000, &err), true);
+  if (backendIsDeferred(code)) {
+    // Not sent yet. Right after a link this read is what shows the spool, so
+    // it is asked again on a later pass instead of leaving "unknown tag".
+    s_by_id_retry = spool_id;
+    logSDf("Backend byID: postponed, spool %d is read again", spool_id);
+    return;
+  }
+  s_by_id_retry = 0;
   if (code != 200) {
     Serial.printf("querySpoolmanById HTTP error: %d\n", code);
     logSDf("Backend byID: HTTP error %d", code);
@@ -1050,6 +1061,11 @@ void spoolmanRescanTick() {
 // named as such, and counts as a placement for the popup: the lookup is what
 // laying a spool down starts on its own.
 void paintLookupFailure(int code, int fallback_id) {
+  if (backendIsDeferred(code)) {
+    // Not sent yet: leave the lookup as it is, the next pass asks again.
+    logSD("lookup: postponed, no failure shown");
+    return;
+  }
   const bool no_conn = serverReachIsNetworkFailure(serverReachNote(code, false));
   s_lost_connection = no_conn;
   // A server that answered "no" is named for what it said.
@@ -1663,3 +1679,10 @@ void querySpoolman(const char* tray_uuid, LookupOrigin origin) {
 
 bool lookupLostConnection() { return s_lost_connection; }
 int  lookupFailureText() { return s_failure_text; }
+
+void querySpoolmanByIdTick() {
+  if (s_by_id_retry <= 0) return;
+  const int id = s_by_id_retry;
+  s_by_id_retry = 0;
+  querySpoolmanById(id);
+}

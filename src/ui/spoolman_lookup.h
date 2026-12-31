@@ -63,6 +63,8 @@ void lookupPaintSearching();
 // and sm_total.
 void showSpoolRemaining();
 void querySpoolmanById(int spool_id);
+// Repeats a lookup by id that was postponed, see querySpoolmanById().
+void querySpoolmanByIdTick();
 
 // Re-announces a tag once, a moment after the auto-link has made it
 // resolvable. The first scan of a spool that was not linked yet necessarily

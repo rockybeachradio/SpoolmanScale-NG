@@ -2335,6 +2335,15 @@ enum StringID {
   STR_BUSY_ARCHIVING,             // Busy overlay while archiving a spool
   STR_BUSY_RELEASING,             // Busy overlay while releasing an NFC tag
   STR_LINK_ID_BTN,                // Link the present tag to an existing spool by ID
+  STR_BG_TITLE,                   // More options: background intervals
+  STR_BG_SUB,                     // subtitle of that row
+  STR_BG_HEALTH,                  // health check interval
+  STR_BG_HEARTBEAT,               // FilaMan heartbeat interval
+  STR_BG_AMS,                     // AMS status interval
+  STR_BG_SECONDS_FMT,             // "%u s"
+  STR_BG_EFFECTIVE_FMT,           // "%u s, currently %u s"
+  STR_BG_RANGE_FMT,               // "%u to %u s"
+  STR_BG_HINT,                    // web hint
   STR_COUNT
 };
 

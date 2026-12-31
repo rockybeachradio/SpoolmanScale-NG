@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "backend_job.h"
 
 #include <Arduino.h>
@@ -96,8 +97,10 @@ static void runList() {
   s_res.ms = millis() - t0;
 }
 
+static volatile bool s_started_background = false;
 static void backendJobTask(void* arg) {
   (void)arg;
+  backendTaskClassAdopt(s_started_background);
   httpCountBytesInto(&s_bytes);
   runList();
   httpCountBytesInto(nullptr);
@@ -148,6 +151,7 @@ bool backendJobStartList(bool allow_archived, const JsonDocument* filter,
   // and if it succeeds the task may finish before this line would run - on
   // the simulator it always does.
   s_state = BJS_RUNNING;
+  s_started_background = backendTaskClassBackground();
   BaseType_t ok = xTaskCreatePinnedToCore(backendJobTask, "backendjob",
                                           BACKEND_JOB_STACK_BYTES, nullptr,
                                           BACKEND_JOB_PRIORITY, nullptr,

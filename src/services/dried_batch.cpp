@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "dried_batch.h"
 
 #include <Arduino.h>
@@ -25,8 +26,10 @@ static DriedBatchResult         s_res;
 // the settings screen writes cfg_spoolman_base in place.
 static char                     s_base[sizeof(cfg_spoolman_base)] = "";
 
+static volatile bool s_started_background = false;
 static void driedBatchTask(void* arg) {
   (void)arg;
+  backendTaskClassAdopt(s_started_background);
   for (uint8_t i = 0; i < s_res.count; i++) {
     if (s_abort) {
       s_res.code[i] = DRIED_BATCH_NOT_RUN;
@@ -75,6 +78,7 @@ bool driedBatchStart(int printer_id, uint8_t ams_id, const int* spool_ids,
   // and if it succeeds the task may finish before this line would run - in
   // the simulator it always does, the task runs inline there.
   s_state = DBS_RUNNING;
+  s_started_background = backendTaskClassBackground();
   BaseType_t ok = xTaskCreatePinnedToCore(driedBatchTask, "driedbatch",
                                           DRIED_BATCH_STACK_BYTES, nullptr,
                                           DRIED_BATCH_PRIORITY, nullptr,

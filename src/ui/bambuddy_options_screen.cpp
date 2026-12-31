@@ -1,3 +1,4 @@
+#include "interval_screen.h"
 #include "bambuddy_options_screen.h"
 #include "navigation.h"
 #include "app/app_state.h"
@@ -35,7 +36,9 @@ void buildBamBuddyOptionsScreen() {
       show_backend_pending = true;
     });
 
-  addSettingRows(buildOptionList(scr_bambuddy_options));
+  lv_obj_t* bb_opts = buildOptionList(scr_bambuddy_options);
+  addSettingRows(bb_opts);
+  addIntervalRow(bb_opts);
 }
 
 // ============================================================

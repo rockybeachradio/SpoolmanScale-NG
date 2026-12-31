@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "tag_probe_job.h"
 
 #include <Arduino.h>
@@ -22,8 +23,10 @@ static TagProbeResult         s_res;
 // generation then drops whatever came back.
 static char                   s_base[sizeof(cfg_spoolman_base)] = "";
 
+static volatile bool s_started_background = false;
 static void tagProbeTask(void* arg) {
   (void)arg;
+  backendTaskClassAdopt(s_started_background);
   const uint32_t t0 = millis();
   s_res.hit = spoolmanTagResolvesAt(s_base, s_res.query, &s_res.unanswered, &s_res.spool_id);
   s_res.ms = millis() - t0;
@@ -57,6 +60,7 @@ bool tagProbeStart(const char* query) {
   // and if it succeeds the task may finish before this line would run - on
   // the simulator it always does.
   s_state = TPS_RUNNING;
+  s_started_background = backendTaskClassBackground();
   BaseType_t ok = xTaskCreatePinnedToCore(tagProbeTask, "tagprobe",
                                           TAG_PROBE_STACK_BYTES, nullptr,
                                           TAG_PROBE_PRIORITY, nullptr,

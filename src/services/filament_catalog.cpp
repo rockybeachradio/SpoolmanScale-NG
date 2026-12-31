@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "services/filament_catalog.h"
 
 #include <Arduino.h>
@@ -350,7 +351,9 @@ int loadLocked() {
   return code;
 }
 
+static volatile bool s_started_background = false;
 void worker(void*) {
+  backendTaskClassAdopt(s_started_background);
   loadLocked();
   async_running = false;
   busy.store(false);
@@ -392,6 +395,7 @@ bool filamentCatalogStartAsync() {
     return false;
   }
   async_running = true;
+  s_started_background = backendTaskClassBackground();
   if (xTaskCreatePinnedToCore(worker, "filcatalog", 12288, nullptr, 1, nullptr, 0) != pdPASS) {
     async_running = false;
     busy.store(false);

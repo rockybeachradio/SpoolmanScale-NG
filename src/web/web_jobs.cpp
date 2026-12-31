@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "web/web_list_cache.h"
 #include "web_jobs.h"
 
@@ -142,8 +143,10 @@ static void runBambuCatalog() {
   snprintf(s_res.pub, sizeof(s_res.pub), "%s", s_arg);
 }
 
+static volatile bool s_started_background = false;
 static void webJobTask(void* arg) {
   (void)arg;
+  backendTaskClassAdopt(s_started_background);
   switch (s_res.kind) {
     case WJ_HOST_TEST: runHostTest(); break;
     case WJ_SPOOLS:    runSpools();   break;
@@ -204,6 +207,7 @@ bool webJobStart(WebJobKind kind, const char* arg, bool flag) {
   // Set before the task exists: if creation fails it is cleared again below,
   // and if it succeeds the task may finish before this line would run.
   s_state = WJS_RUNNING;
+  s_started_background = backendTaskClassBackground();
   BaseType_t ok = xTaskCreatePinnedToCore(webJobTask, "webjob", WEB_JOB_STACK_BYTES,
                                           nullptr, WEB_JOB_PRIORITY, nullptr, WEB_JOB_CORE);
   if (ok != pdPASS) {

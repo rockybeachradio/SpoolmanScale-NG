@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 // Headless / Remote Display Scale page (/): 1:1 mirror of the NG two-card
 // display (Spool card + Live Net Weight card) with context-dependent action
 // panel directly below the cards (never a modal overlay).
@@ -14,6 +15,7 @@
 #include <string.h>
 
 #include "app/app_state.h"
+#include "services/uid_index.h"
 #include "app/id_spool.h"
 #include "app/spool_hold.h"
 #include "hardware/scale.h"
@@ -1411,7 +1413,9 @@ static void routes(WebServer &srv) {
     if (uid[0] && backendIsFilaMan()) {
       int status = 0;
       const int holder = filamanFindTagHolder(backendBaseUrl(), filamanApiKey(), uid, &status);
-      if (status != 200) {
+      // Same as the display: a check that could not be made does not refuse
+      // the link, FilaMan reports a conflict itself.
+      if (status != 200 && !backendIsDeferred(status) && status != -2) {
         srv.send(502, "application/json", R"json({"ok":false,"error":"Could not check the tag"})json");
         return;
       }
@@ -1443,6 +1447,11 @@ static void routes(WebServer &srv) {
         srv.send(409, "application/json", "{\"ok\":false,\"error\":\"Could not link tag\"}");
         return;
       }
+      {
+        const char* linked[3] = { uid, tagNativeUid(uid), uid };
+        uidIndexNote(linked, 3);
+      }
+      tagLookupForget();
       querySpoolmanById(id);
     } else if (!tag_present) {
       // Tagless spool: register with idSpool so lifting it off the pad returns to home

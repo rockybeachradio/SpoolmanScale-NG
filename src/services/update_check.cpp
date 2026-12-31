@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "services/backend_http.h"
 #include "update_check.h"
 
@@ -197,8 +198,10 @@ static void runUpdateCheck() {
   s_result = (remote > installed) ? RES_AVAILABLE : RES_UP_TO_DATE;
 }
 
+static volatile bool s_started_background = false;
 void updateCheckTask(void* arg) {
   (void)arg;
+  backendTaskClassAdopt(s_started_background);
   runUpdateCheck();
   // Only now, with the client, the connection and the document destroyed. The
   // guard keeps the web jobs and the next check from starting while they still
@@ -263,6 +266,7 @@ void maybeStartCheck() {
   s_task_running = true;
   s_due_ms = millis() + RETRY_DELAY_MS;
 
+  s_started_background = backendTaskClassBackground();
   BaseType_t ok = xTaskCreatePinnedToCore(updateCheckTask, "updchk",
                                           TASK_STACK_BYTES, nullptr,
                                           TASK_PRIORITY, nullptr, TASK_CORE);

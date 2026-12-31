@@ -1,3 +1,4 @@
+#include "services/backend_intervals.h"
 #include "backend.h"
 #include "services/backend_http.h"
 
@@ -144,6 +145,7 @@ static void loadProfileAccess() {
 
 void backendLoadSettings() {
   backendTlsLoad();
+  backendIntervalsLoad();
   uint8_t raw = prefsGetUChar(NVS_BACKEND_MODE, BACKEND_SPOOLMAN);
   // Anything unknown falls back to Spoolman, so a value written by a newer
   // firmware cannot leave the device in a mode this build has no code for.

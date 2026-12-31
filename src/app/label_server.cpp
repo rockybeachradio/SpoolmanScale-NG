@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "app/label_server.h"
 
 #include <Arduino.h>
@@ -122,7 +123,9 @@ static FilamanLabelRequest requestFor(const LabelKey& k) {
   return r;
 }
 
+static volatile bool s_started_background = false;
 static void jobTask(void*) {
+  backendTaskClassAdopt(s_started_background);
   if (s_job.kind == JOB_LIST)
     s_job.code = backendLabelPresets(&s_job.list, LS_LIST_TIMEOUT_MS);
   else
@@ -147,6 +150,7 @@ static bool startJob(JobKind kind, const LabelKey& key) {
   s_job.key = key;
   s_job_done = false;
   s_job_running = true;
+  s_started_background = backendTaskClassBackground();
   if (xTaskCreatePinnedToCore(jobTask, "labelsrv", LS_STACK_BYTES, nullptr,
                               LS_PRIORITY, nullptr, LS_CORE) != pdPASS) {
     s_job_running = false;

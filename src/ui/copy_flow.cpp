@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "ui/spool_flow_internal.h"
 #include "spool_flow.h"
 #include "ui_common.h"
@@ -854,6 +855,11 @@ static void copyRowRefresh(int idx) {
       backendGetSpoolJson(cfg_spoolman_base, s.id, doc, COPY_ROW_REFRESH_TIMEOUT_MS, &err), true);
   const unsigned long took = (unsigned long)(millis() - t0);
 
+  if (backendIsDeferred(code)) {
+    // Not sent yet: ask again on a later pass, without a message.
+    copy_row_refresh_pending = idx;
+    return;
+  }
   // No answer: serverReachNote() has asked for the popup, the list stays.
   if (serverReachIsNetworkFailure(code)) {
     logSDf("copy row: spool %d not read, no connection (%d, %lu ms)", s.id, code, took);

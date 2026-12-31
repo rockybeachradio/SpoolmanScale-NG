@@ -5160,6 +5160,33 @@ const char* const STRINGS[][3] = {
   { "Per Spulen-ID verknüpfen",
     "Link by Spool ID",
     "Lier par ID de bobine" },  // STR_LINK_ID_BTN
+  { "Hintergrund-Intervalle",
+    "Background intervals",
+    "Intervalles d'arrière-plan" },  // STR_BG_TITLE
+  { "Health-Check, Heartbeat, AMS-Status",
+    "Health check, heartbeat, AMS status",
+    "Contrôle de santé, heartbeat, état AMS" },  // STR_BG_SUB
+  { "Health-Check",
+    "Health check",
+    "Contrôle de santé" },  // STR_BG_HEALTH
+  { "FilaMan-Heartbeat",
+    "FilaMan heartbeat",
+    "Heartbeat FilaMan" },  // STR_BG_HEARTBEAT
+  { "AMS-Status",
+    "AMS status",
+    "État AMS" },  // STR_BG_AMS
+  { "%u s",
+    "%u s",
+    "%u s" },  // STR_BG_SECONDS_FMT
+  { "%u s, aktuell %u s",
+    "%u s, currently %u s",
+    "%u s, actuellement %u s" },  // STR_BG_EFFECTIVE_FMT
+  { "%u bis %u s",
+    "%u to %u s",
+    "%u à %u s" },  // STR_BG_RANGE_FMT
+  { "Nur Hintergrundabfragen. Aktionen am Gerät werden nie gebremst.",
+    "Background requests only. Actions on the scale are never slowed down.",
+    "Requêtes d'arrière-plan uniquement. Les actions sur la balance ne sont jamais ralenties." },  // STR_BG_HINT
 };
 
 StringID tagWriteResultString(uint8_t code) {

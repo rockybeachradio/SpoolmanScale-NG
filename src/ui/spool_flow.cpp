@@ -1,3 +1,4 @@
+#include "services/backend_request_class.h"
 #include "spool_flow.h"
 #include "services/filaman_api.h"
 #include "ui_common.h"
@@ -1221,6 +1222,7 @@ enum LinkRowRefresh : uint8_t {
   LINK_ROW_OK = 0,     // read, the row is true again
   LINK_ROW_CHANGED,    // not what the list said: gone, archived, bound meanwhile
   LINK_ROW_NETWORK,    // no answer worth acting on, so nothing is known
+  LINK_ROW_DEFERRED,   // not sent yet: ask again on a later pass
 };
 
 // The cache decides what a list shows, never what is written. Between a row
@@ -1246,6 +1248,11 @@ static LinkRowRefresh linkRefreshRow(int idx) {
       backendGetSpoolJson(cfg_spoolman_base, s.id, doc, LINK_ROW_REFRESH_TIMEOUT_MS, &err), true);
   const unsigned long took = (unsigned long)(millis() - t0);
 
+  if (backendIsDeferred(code)) {
+    // Not sent yet. Nothing was learned, and nothing is wrong with the server.
+    logSDf("link row: spool %d postponed, try again (%lu ms)", s.id, took);
+    return LINK_ROW_DEFERRED;
+  }
   // The server did not answer. serverReachNote() has asked for the popup; the
   // cache is kept, because nothing was learned that speaks against it.
   if (serverReachIsNetworkFailure(code)) {
@@ -1556,7 +1563,12 @@ void doLinkPatch(int spool_id, bool is_bambu) {
     if (uid[0]) {
       int status = 0;
       const int holder = filamanFindTagHolder(backendBaseUrl(), filamanApiKey(), uid, &status);
-      if (status != 200) {
+      // The check could not be made (postponed, or the list stopped short).
+      // That is no reason to refuse the link: FilaMan itself refuses a UID
+      // that another spool holds, and patchSpoolTag reports that conflict.
+      if (backendIsDeferred(status) || status == -2) {
+        logSDf("Link by id: tag holder check not possible (HTTP %d), linking spool %d anyway", status, spool_id);
+      } else if (status != 200) {
         s_last_link_ok = false;
         statusMessageShow(T(STR_LINK_NO_CONNECTION), UI_COL_BAD_TEXT);
         closeLinkOverlays();
@@ -1624,7 +1636,10 @@ bool doLinkPatchUid(int spool_id, bool is_bambu, const char* link_uuid) {
     if (link_spools[i].id != spool_id || !link_spools[i].from_cache) continue;
     logSDf("link patch: row of spool %d still cached, refreshed late", spool_id);
     const LinkRowRefresh r = linkRefreshRow(i);
-    if (r != LINK_ROW_OK) {
+    if (r == LINK_ROW_DEFERRED) {
+      // Not sent yet: the row stays as the list had it, and the write goes on.
+      logSDf("link patch: refresh of spool %d postponed, linking from the listed row", spool_id);
+    } else if (r != LINK_ROW_OK) {
       logSDf("LINK ABORT: spool %d could not be read before the write (%d)", spool_id, (int)r);
       statusMessageShow(T(r == LINK_ROW_NETWORK ? STR_LINK_NO_CONNECTION : STR_LIST_SPOOL_CHANGED),
                         UI_COL_BAD_TEXT);
@@ -2235,6 +2250,12 @@ void linkIdLookupAndPatch(int entered_id, bool is_bambu) {
   JsonDocument doc;
   DeserializationError err = DeserializationError::Ok;
   int code = serverReachNote(backendGetSpoolJson(cfg_spoolman_base, entered_id, doc, 5000, &err), true);
+  if (backendIsDeferred(code)) {
+    // Not sent yet: ask again on a later pass, without a message.
+    link_id_lookup_pending = entered_id;
+    link_id_lookup_is_bambu = is_bambu;
+    return;
+  }
   // Before the "not found" below, which takes every negative code: a server
   // that never answered said nothing about the id.
   if (serverReachIsNetworkFailure(code)) {
@@ -4294,6 +4315,10 @@ void handleSpoolFlowDeferredActions() {
           break;
         case LNAV_FIL_BACK:
           releaseScreen(&scr_link_fil);
+          // Copy active/archived spool draws its filament groups on
+          // scr_link_mat. Left standing, that list covered the New/Copy menu
+          // again once Back on the maker list released the maker list.
+          if (s_copy_fil_flow) releaseScreen(&scr_link_mat);
           showVendorList();
           break;
         case LNAV_NONE:
@@ -4320,6 +4345,9 @@ void handleSpoolFlowDeferredActions() {
           break;
         case LINK_ROW_NETWORK:
           break;   // said by a popup, the list stays as it is
+        case LINK_ROW_DEFERRED:
+          link_row_refresh_pending = idx;   // not sent yet, ask again next pass
+          break;
       }
     }
   }
@@ -4511,6 +4539,11 @@ void handleSpoolFlowDeferredActions() {
     JsonDocument cdoc;
     DeserializationError derr2 = DeserializationError::Ok;
     int hcode = serverReachNote(backendGetSpoolJson(cfg_spoolman_base, cid, cdoc, 5000, &derr2), true);
+    if (backendIsDeferred(hcode)) {
+      // Not sent yet: ask again on a later pass, without a message.
+      copy_id_lookup_pending = cid;
+      return;
+    }
     if (hcode != 200) {
       idPadSay(T(serverReachIsNetworkFailure(hcode) ? STR_NO_CONNECTION : STR_LINK_ID_NOT_FOUND),
                true);
