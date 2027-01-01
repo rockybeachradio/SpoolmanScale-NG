@@ -2344,6 +2344,9 @@ enum StringID {
   STR_BG_EFFECTIVE_FMT,           // "%u s, currently %u s"
   STR_BG_RANGE_FMT,               // "%u to %u s"
   STR_BG_HINT,                    // web hint
+  STR_REQ_LIMIT,
+  STR_REQ_LIMIT_OK,
+  STR_REQ_LIMIT_REACHED,
   STR_COUNT
 };
 

@@ -105,6 +105,8 @@ void build() {
       openPad((BackendInterval)(intptr_t)lv_event_get_user_data(e));
     }, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
+  // buildOverlayScreen() returns a hidden screen.
+  lv_obj_clear_flag(s_scr, LV_OBJ_FLAG_HIDDEN);
 }
 
 }  // namespace
@@ -136,4 +138,12 @@ void intervalScreenTick() {
   }
   static uint32_t last = 0;
   if (s_scr && millis() - last > 2000U) { last = millis(); refreshRows(); }
+}
+
+void intervalScreenDismiss() {
+  s_rebuild_pending = false;
+  s_close_pending = false;
+  releaseScreen(&s_scr);
+  for (auto& r : s_rows) r = nullptr;
+  s_from = nullptr;
 }

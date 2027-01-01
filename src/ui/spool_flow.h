@@ -129,3 +129,6 @@ extern char link_tag_uid[24];
 extern bool link_popup_dismissed;
 extern unsigned long link_tag_first_seen_ms;
 extern lv_obj_t *btn_copy;
+
+extern bool g_link_preview_from_id;
+extern bool g_copy_preview_from_id;

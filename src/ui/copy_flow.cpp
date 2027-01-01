@@ -348,6 +348,7 @@ static bool copyListBuild(JsonDocument& doc, bool archived, const char* material
 // The copy confirmation for the row at idx, raised as a flag: the list row
 // callback that asks for it must not build new LVGL objects.
 static void copyConfirmFromRow(int idx) {
+  g_copy_preview_from_id = false;
   UnlinkedSpool &sel = link_spools[idx];
   int fid = sel.filament_id;
   float spw = sel.spool_weight;

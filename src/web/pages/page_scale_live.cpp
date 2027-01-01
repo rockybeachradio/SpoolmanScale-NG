@@ -295,6 +295,15 @@ static String body() {
          ".ng-mbtn span{font-size:12px;color:var(--ink-soft)}"
          ".ng-inline{display:flex;flex-wrap:wrap;gap:8px;align-items:center}"
          ".ng-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%}"
+         ".ng-mi-actions{margin-top:22px}"
+         ".ng-tare-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}.ng-tare-row .v{grid-column:2;grid-row:1;display:flex;align-items:center;justify-content:flex-end;gap:4px;white-space:nowrap}.ng-tare-row input{box-sizing:border-box;width:68px!important;min-width:0}.ng-tare-row button{flex:none;white-space:nowrap}"
+         ".ng-tare-hint{grid-column:1/-1;grid-row:2;display:block;font-size:11.5px;font-weight:400;color:var(--ink-soft);line-height:1.3}@media(max-width:480px){.ng-tare-row{grid-template-columns:1fr}.ng-tare-row .v{grid-column:1;grid-row:2;justify-content:flex-start}.ng-tare-hint{grid-row:3}}"
+         ".ng-preview{display:flex;flex-direction:column;align-items:stretch;text-align:left;box-sizing:border-box;min-height:270px;padding:16px 18px;border-radius:14px;border:1px solid var(--line);margin-bottom:12px;max-width:100%;overflow:hidden}"
+         ".ng-preview .pv-vendor{font-size:20px;line-height:1.2;color:var(--sp-sub,inherit);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+         ".ng-preview .pv-mat{display:block;font-size:54px;line-height:1.1;font-weight:500;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:59px}"
+         ".ng-preview .pv-name{font-size:20px;line-height:1.25;margin-top:4px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;max-height:50px}"
+         ".ng-preview .pv-id{display:inline-flex;align-self:flex-start;margin-top:12px;padding:5px 11px;border-radius:8px;background:var(--sp-id-bg,#1a1d24);color:var(--sp-id-ink,#ffffff);font-size:15px;border:0}"
+         ".ng-preview .pv-sub{margin-top:auto;padding-bottom:8px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
          ".ng-actions-r{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}"
          ".ng-pick-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}"
          ".ng-pick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;max-height:360px;overflow:auto;padding-right:2px}"
@@ -328,8 +337,9 @@ static String body() {
          "#sp-l2{font-size:20px;line-height:1.25;margin-top:4px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;max-height:50px}"
          "#sp-id{display:inline-flex;align-self:flex-start;margin-top:12px;padding:5px 11px;border-radius:8px;background:var(--sp-id-bg);color:var(--sp-id-ink);font-size:15px;border:0}"
          "#sp-sub{margin-top:auto;padding-bottom:8px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-         ".ng-state-icon{height:65px;display:flex;align-items:center;justify-content:center;color:var(--ink-soft);margin-top:20px;margin-bottom:18px}"
-         ".ng-state-icon svg{width:66px;height:65px;fill:none;stroke:currentColor;stroke-width:2;opacity:.7}"
+         ".ng-state-icon{height:77px;display:flex;align-items:center;justify-content:center;color:var(--ink-soft);margin-top:24px;margin-bottom:18px}"
+         ".ng-state-icon svg{width:62px;height:77px;fill:none;stroke:currentColor;stroke-width:2;opacity:.7}"
+         "#sp-notag .ng-state-icon{height:65px;margin-top:20px}#sp-notag .ng-state-icon svg{width:66px;height:65px}"
          ".ng-state-title{font-size:22px;line-height:1.2;color:var(--ink);max-width:100%;overflow-wrap:anywhere}"
          "#sp-empty .ng-state-title{font-size:25px;color:var(--ink-soft)}"
          ".ng-state-action{margin-top:16px;min-width:65%;max-width:90%;padding:8px 14px;border-radius:999px;background:var(--accent-dim);color:var(--accent);font-size:13px;box-sizing:border-box}"
@@ -338,7 +348,7 @@ static String body() {
          ".ng-unknown-icon{width:46px;height:46px;border:2px solid var(--warn);border-radius:10px;color:var(--warn);display:flex;align-items:center;justify-content:center;font-size:25px}"
          "#sp-unknown .ng-state-uid{position:absolute;bottom:16px;left:16px;right:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-soft);font-size:13px}"
          "#ng-right.static{cursor:default}#ng-right.static:hover{transform:none}"
-         "@media(max-width:740px){.ng-details{grid-template-columns:1fr}}"
+         "@media(max-width:740px){.ng-details{display:flex;flex-direction:column;align-items:stretch}}"
          ".ng-actions-r{flex-wrap:wrap;justify-content:flex-end;gap:8px 12px}"
          "</style>");
 
@@ -352,7 +362,7 @@ static String body() {
          // Left Card: Spool - mirrors the display's NG left card
          "<div class='ng-card' id='ng-left' role='button' tabindex='0' style='--sp-id-bg:#1a1d24;--sp-id-ink:#ffffff;--sp-dark:#111418;--sp-dark-sub:#3d4652;--sp-light:#ffffff;--sp-light-sub:#d8e0ea'>"
          "<div class='ng-left-view active' id='sp-empty'>"
-         "<div class='ng-state-icon'><svg viewBox='0 0 66 72' aria-hidden='true'><ellipse cx='18' cy='36' rx='17' ry='34'/><path d='M18 2h25c10 0 17 15 17 34S53 70 43 70H18'/><ellipse cx='43' cy='36' rx='6' ry='12'/></svg></div>"
+         "<div class='ng-state-icon'><svg viewBox='0 0 58 72' aria-hidden='true'><ellipse cx='18' cy='36' rx='17' ry='35'/><ellipse cx='40' cy='36' rx='17' ry='35'/><ellipse cx='40' cy='36' rx='5' ry='12'/></svg></div>"
          "<div class='ng-state-title'>");
   h += htmlEsc(T(STR_SLIM_NO_SPOOL));
   h += F("</div><div class='ng-state-sub'>");
@@ -410,7 +420,7 @@ static String body() {
            "netW:'NETTOGEWICHT',grossW:'BRUTTOGEWICHT',stable:'Stabil',saveLbl:'Tippen zum Speichern',"
            "moreInfo:'Mehr Infos',weightOpts:'Gewichts-Optionen',newCopy:'Neu / Kopieren',spoolById:'Spule zuweisen',"
            "vendor:'Hersteller',material:'Material',location:'Lagerort',lastDried:'Zuletzt getrocknet',stored:'Gespeichert',"
-           "tareW:'Leergewicht',freeTag:'NFC-Tag ebenfalls lösen',unlink:'Tag lösen',archive:'Archivieren',"
+           "tareW:'Leergewicht',tareWLong:'Leerspulengewicht',tareHint:'Gewicht der leeren Spule, wird zur Berechnung des restlichen Filaments verwendet.',freeTag:'NFC-Tag ebenfalls lösen',unlink:'Tag lösen',archive:'Archivieren',"
            "dried:'Heute getrocknet',reactivate:'Reaktivieren',chgLoc:'Ändern',clrLoc:'Leeren',saveTareW:'Speichern',"
            "save:'Gewicht speichern',full:'Als voll speichern (100%)',tare:'Tarieren (0 g)',"
            "bagW:'Beutelgewicht',autoW:'Auto-Wiegen',on:'Ein',off:'Aus',"
@@ -430,7 +440,7 @@ static String body() {
            "netW:'POIDS NET',grossW:'POIDS BRUT',stable:'Stable',saveLbl:'Appuyer pour enregistrer',"
            "moreInfo:'Plus d\x27infos',weightOpts:'Options de poids',newCopy:'Nouveau / Copier',spoolById:'Attribuer une bobine',"
            "vendor:'Fabricant',material:'Matériau',location:'Emplacement',lastDried:'Dernier séchage',stored:'Enregistré',"
-           "tareW:'Poids à vide',freeTag:'Libérer aussi le tag NFC',unlink:'Délier le tag',archive:'Archiver',"
+           "tareW:'Poids à vide',tareWLong:'Poids de la bobine vide',tareHint:'Poids de la bobine vide, utilisé pour calculer le filament restant.',freeTag:'Libérer aussi le tag NFC',unlink:'Délier le tag',archive:'Archiver',"
            "dried:'Séché aujourd\x27hui',reactivate:'Réactiver',chgLoc:'Modifier',clrLoc:'Effacer',saveTareW:'Enregistrer',"
            "save:'Enregistrer le poids',full:'Marquer pleine (100%)',tare:'Tarer (0 g)',"
            "bagW:'Poids du sac',autoW:'Pesée auto',on:'Activé',off:'Désactivé',"
@@ -450,7 +460,7 @@ static String body() {
            "netW:'NET WEIGHT',grossW:'GROSS WEIGHT',stable:'Stable',saveLbl:'Tap to save weight',"
            "moreInfo:'More Info',weightOpts:'Weight Options',newCopy:'New / Copy',spoolById:'Assign Spool',"
            "vendor:'Manufacturer',material:'Material',location:'Location',lastDried:'Last dried',stored:'Stored',"
-           "tareW:'Empty spool',freeTag:'Also release NFC tag',unlink:'Unlink tag',archive:'Archive',"
+           "tareW:'Empty spool',tareWLong:'Empty spool weight',tareHint:'Weight of the empty spool, used to calculate the remaining filament.',freeTag:'Also release NFC tag',unlink:'Unlink tag',archive:'Archive',"
            "dried:'Dried today',reactivate:'Reactivate',chgLoc:'Change',clrLoc:'Clear',saveTareW:'Save',"
            "save:'Save weight',full:'Save as full (100%)',tare:'Tare (0 g)',"
            "bagW:'Bag weight',autoW:'Auto weight',on:'On',off:'Off',"
@@ -491,7 +501,6 @@ function assignKey(st){if(st==='unknown_tag')return 'tag:'+((D&&D.tagUid)||'');i
 function closeDrawer(byUser){
   blurBox($('ng-drawer'));
   if(byUser&&openPanel==='info'&&D&&D.spool)infoDismissedId=D.spool.id;
-  if(byUser&&openPanel==='assign')assignDismissed=assignKey(stateOf(D));
   openPanel='';lastInfoSpoolId=0;
   $('ng-drawer').classList.remove('open');
   $('ng-left').classList.remove('sel');$('ng-right').classList.remove('sel');
@@ -520,8 +529,8 @@ function openMoreInfo(){
     +'<div id="mi-locbox" style="display:none;margin:8px 0;padding:10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)"></div>'
     +'<div class="row"><span class="k">'+L.lastDried+'</span><span class="v">'+esc(s.lastDried||'—')+'</span></div>'
     +'<div class="row"><span class="k">'+L.stored+'</span><span class="v">'+Math.round(s.remainingG)+' / '+Math.round(s.totalG)+' g</span></div>'
-    +'<div class="row"><span class="k">'+L.tareW+'</span><span class="v">'+tareCtrl+'</span></div></div>'
-    +'<div class="ng-actions">'
+    +'<div class="row ng-tare-row"><span class="k">'+L.tareWLong+'</span><span class="v">'+tareCtrl+'</span><small class="ng-tare-hint">'+L.tareHint+'</small></div></div>'
+    +'<div class="ng-actions ng-mi-actions">'
     +(D.canDried&&!D.archived?'<button type="button" class="quiet" onclick="doDried()">'+L.dried+'</button>':'')
     +(D.archived?'<button type="button" onclick="doReactivate()">'+L.reactivate+'</button>':'')
     +(s.pageUrl?'<a class="quiet" style="text-decoration:none;display:inline-flex;align-items:center;padding:8px 14px;border-radius:10px;border:1px solid var(--line)" href="'+esc(s.pageUrl)+'" target="_blank" rel="noopener">'+esc(D.backendName||'Backend')+' &#8599;</a>':'')
@@ -815,15 +824,51 @@ function openCopyIdEntry(){
   showDrawer('assign',title,h);
   const inp=$('copy-id');if(inp){inp.focus();inp.addEventListener('keydown',e=>{if(e.key==='Enter')doCopyIdLookup();});}
 }
+function previewCard(s){
+  const hex=String(spColor(s)||'').replace('#','').slice(0,6);
+  const valid=/^[0-9a-fA-F]{6}$/.test(hex);
+  let light=false,lum=0;
+  if(valid){
+    const n=parseInt(hex,16);
+    const lin=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
+    lum=.2126*lin((n>>16)&255)+.7152*lin((n>>8)&255)+.0722*lin(n&255);
+    light=lum>.40;
+  }
+  const bg=valid?'#'+hex:'var(--surface)';
+  const ink=light?'#111418':'#ffffff';
+  const sub=light?'#3d4652':'#d8e0ea';
+  const border=(!valid||light||lum<.04)?'var(--line)':'#'+hex;
+  const material=s.material||'—';
+  const matSize=material.length<=4?'54px':material.length<=8?'32px':'25px';
+  const rem=Math.round(Number(s.remainingG)||0);
+  const total=Math.round(Number(s.weight)||0);
+  const left=$('ng-left');
+  const size=left&&left.offsetWidth>0?('width:'+left.offsetWidth+'px;height:'+left.offsetHeight+'px;'):'';
+  return '<div class="ng-preview" style="'+size+'background:'+bg+';color:'+ink+';border-color:'+border+';--sp-sub:'+sub+'">'
+    +'<div class="pv-vendor">'+esc(s.vendor||'—')+'</div>'
+    +'<div class="pv-mat" style="font-size:'+matSize+'">'+esc(material)+'</div>'
+    +'<div class="pv-name">'+esc(s.name||'—')+'</div>'
+    +'<span class="pv-id">ID: #'+Number(s.id)+'</span>'
+    +'<div class="pv-sub">'+rem+' / '+total+' g</div></div>';
+}
+let LINK_PREVIEW_ID=0;
+async function previewSpoolId(id,copy){
+  const seq=drawerSeq;
+  let d=null;
+  try{const r=await fetch('/api/scale/spool?id='+id,{cache:'no-store'});d=await r.json();}catch(e){}
+  if(seq!==drawerSeq)return;
+  if(!d||!d.ok||!d.spool){flash('dr-msg',d&&d.error?d.error:WS.err,true,4000);return;}
+  if(copy){SP_CHOSEN=d.spool;SP_BY_ID=true;renderSpoolChoice();return;}
+  LINK_PREVIEW_ID=Number(d.spool.id)||id;
+  const h='<div class="ng-pick-head"><button type="button" class="quiet" onclick="openIdEntry()">&#8592; '+L.back+'</button></div>'
+    +previewCard(d.spool)
+    +'<div class="ng-actions"><button type="button" id="pv-link" onclick="doAssignId(LINK_PREVIEW_ID)">'+scTr('Link','Verknüpfen','Lier')+'</button></div>';
+  showDrawer('assign',L.enterId,h);
+}
 async function doCopyIdLookup(){
   const id=Number($('copy-id')&&$('copy-id').value);
   if(!Number.isInteger(id)||id<1){flash('dr-msg',scTr('Enter a valid Spool ID','Gültige Spulen-ID eingeben','Saisir un ID de bobine valide'),true,3000);return;}
-  const seq=drawerSeq;
-  let d=null;
-  try{const r=await fetch('/api/scale/spool?id='+id,{cache:'no-store'}).catch(()=>null);d=await r.json();}catch(e){}
-  if(seq!==drawerSeq)return;
-  if(!d||!d.ok){flash('dr-msg',d&&d.error?d.error:WS.err,true,4000);return;}
-  SP_CHOSEN=d.spool;SP_BY_ID=true;renderSpoolChoice();
+  await previewSpoolId(id,true);
 }
 function openSpoolChoice(id){
   SP_CHOSEN=(SP_LIST||[]).find(s=>s.id===id)||null;
@@ -834,15 +879,15 @@ function renderSpoolChoice(){
   const s=SP_CHOSEN;if(!s)return;
   const w=s.weight>0?s.weight:1000,sw=s.spoolWeight>0?s.spoolWeight:0;
   const back=SP_BY_ID?'openCopyIdEntry()':'renderSpoolList()';
-  let h=spHead(back)+'<div class="ng-sum"><i class="ng-sw" style="width:28px;height:28px;background:#'+esc(spColor(s))+'"></i>'
+  let h=(SP_BY_ID?('<div class="ng-pick-head"><button type="button" class="quiet" onclick="openCopyIdEntry()">&#8592; '+L.back+'</button></div>'+previewCard(s)):(spHead(back)+'<div class="ng-sum"><i class="ng-sw" style="width:28px;height:28px;background:#'+esc(spColor(s))+'"></i>'
     +'<div class="ng-pick-meta"><b>#'+Number(s.id)+' · '+esc(s.vendor||'—')+' · '+esc(s.name||'—')+'</b>'
-    +'<span>'+esc(s.material||'—')+' · '+Math.round(s.remainingG||0)+' g</span></div></div>'
+    +'<span>'+esc(s.material||'—')+' · '+Math.round(s.remainingG||0)+' g</span></div></div>'))
     +'<p class="hint">'+(D&&D.tagUid?scTr('Create a new spool from this spool and link the present tag.','Neue Spule aus dieser Spule erstellen und den vorhandenen Tag verknüpfen.','Créer une nouvelle bobine à partir de celle-ci et lier le tag présent.')
       :scTr('Create a new spool from this spool.','Neue Spule aus dieser Spule erstellen.','Créer une nouvelle bobine à partir de celle-ci.'))+'</p>'
     +'<div class="grid" style="margin-bottom:14px">'
     +'<div class="field"><label>'+L.initW+'</label><input type="number" id="cp-wt" min="0" value="'+esc(w)+'"></div>'
     +'<div class="field"><label>'+L.tareW+'</label><input type="number" id="cp-sw" min="0" value="'+esc(sw)+'"></div></div>'
-    +'<div class="ng-actions"><button type="button" id="cp-go" onclick="doCopySpool()">'+scTr('Create copy','Kopie erstellen','Créer la copie')+'</button>'
+    +'<div class="ng-actions"><button type="button" id="cp-go" onclick="doCopySpool()">'+(SP_BY_ID?scTr('Copy','Kopieren','Copier'):scTr('Create copy','Kopie erstellen','Créer la copie'))+'</button>'
     +(!SP_BY_ID?'<button type="button" class="quiet" onclick="linkChosenSpool()">'+(D&&D.tagUid?scTr('Link tag to this spool','Tag mit dieser Spule verknüpfen','Lier le tag à cette bobine'):L.loadAssign)+'</button>':'')
     +'</div>';
   spSet(spTitleForChoice(),h);
@@ -1072,7 +1117,7 @@ async function confirmSpoolAction(archive){
 }
 function doUnlink(){return confirmSpoolAction(false);}
 function doArchive(){return confirmSpoolAction(true);}
-function doAssign(){const id=+$('as-id').value;if(!id||id<1){flash('dr-msg','Enter a valid Spool ID',true,3000);return;}doAssignId(id);}
+function doAssign(){const id=+$('as-id').value;if(!id||id<1){flash('dr-msg','Enter a valid Spool ID',true,3000);return;}previewSpoolId(id,false);}
 async function doAssignId(id){
   const uid=(D&&D.tagUid)||'';
   const done=r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}};
@@ -1207,12 +1252,11 @@ function renderScale(d,st){
     if(openPanel==='info'||openPanel==='weight')closeDrawer();
     const assignable=(st==='unknown_tag'&&!d.lookupBusy)||st==='no_tag';
     if(assignable){
-      const key=assignKey(st);
-      if(openPanel===''&&assignDismissed!==key) openAssignMenu();
+      // Always shown for an unknown tag and for a spool without a tag.
+      if(openPanel==='') openAssignMenu();
     }else if(openPanel==='assign'&&st!=='unknown_tag'&&st!=='no_tag'){
       closeDrawer();
     }
-    if(st==='empty') assignDismissed='';
     syncPick(st);
   }
 
@@ -1252,7 +1296,7 @@ $('btn-save').addEventListener('click',e=>{
 $('ng-left').addEventListener('click',()=>{
   const st=stateOf(D);
   if(st==='spool'){infoDismissedId=0;if(openPanel!=='info'&&!(D&&D.liftedMs>0))openMoreInfo();}
-  else if(st==='unknown_tag'||st==='no_tag'){if(openPanel==='assign')closeDrawer(true);else{assignDismissed='';openAssignMenu();}}
+  else if(st==='unknown_tag'||st==='no_tag'){if(openPanel!=='assign')openAssignMenu();}
 });
 // The right card no longer toggles a panel. Saving and taring use their buttons only.
 </script>)JS");

@@ -226,6 +226,9 @@ lv_obj_t *btn_copy = nullptr;
 
 // Popup control: prevents immediate re-display after cancel
 static bool id_popup_is_bambu = false;  // shared between numpad lambdas
+// Set while the preview of a spool typed in by ID is open, so Back returns to the ID pad.
+bool g_link_preview_from_id = false;
+bool g_copy_preview_from_id = false;
 static bool s_link_from_copy_menu = false;
 static bool s_link_conflict_approved = false;
 static bool id_popup_is_copy   = false;  // true = copy flow, false = link flow
@@ -2085,6 +2088,10 @@ void showWarnPopupA(int spool_id, const char* existing_tag, bool is_bambu,
   lv_obj_add_event_cb(btn_cancel, [](lv_event_t *e) {
     releaseScreen(&scr_link_warn_a);
     idPadRelease();
+    if (g_link_preview_from_id) {
+      g_link_preview_from_id = false;
+      showIdInputPopup(link_flow_is_bambu, false);
+    }
   }, LV_EVENT_CLICKED, NULL);
   lv_obj_t *lbl_cancel = lv_label_create(btn_cancel);
   lv_label_set_text(lbl_cancel, T(STR_CANCEL));
@@ -2227,6 +2234,10 @@ void showWarnPopupB(int spool_id, bool is_bambu) {
   lv_obj_add_event_cb(btn_cancel, [](lv_event_t *e) {
     releaseScreen(&scr_link_warn_b);
     idPadRelease();
+    if (g_link_preview_from_id) {
+      g_link_preview_from_id = false;
+      showIdInputPopup(link_flow_is_bambu, false);
+    }
   }, LV_EVENT_CLICKED, NULL);
   lv_obj_t *lbl_cancel = lv_label_create(btn_cancel);
   lv_label_set_text(lbl_cancel, T(STR_CANCEL));
@@ -2283,6 +2294,7 @@ void linkIdLookupAndPatch(int entered_id, bool is_bambu) {
     logSDf("Link by id: pad left during the lookup of spool %d, dropped", entered_id);
     return;
   }
+  g_link_preview_from_id = true;
   // Found: the pad has said all it can, the warnings or the link take over.
   idPadRelease();
   id_input_open = false;
@@ -2664,6 +2676,7 @@ void listReloadStrip(lv_obj_t* scr, time_t at, uint32_t age_ms, lv_event_cb_t on
 // the touch driver no longer turns into a click (beta.33). Flags only: this
 // runs from a row's event callback.
 static void linkCopyConfirmFromRow(int cidx) {
+  g_copy_preview_from_id = false;
   if (!link_spools || cidx < 0 || cidx >= link_spool_count) return;
   UnlinkedSpool &cs = link_spools[cidx];
   logSDf("CopyConfirm via list: spool_id=%d fid=%d spw=%.0f", cs.id, cs.filament_id, cs.spool_weight);
@@ -2684,6 +2697,7 @@ static void linkCopyConfirmFromRow(int cidx) {
 
 // What a tap on a row of the spool list leads to, once the row is true.
 static void linkRowChosen(int idx) {
+  g_link_preview_from_id = false;
   if (copy_flow_via_list) linkCopyConfirmFromRow(idx);
   else                    showLinkConfirmPopup(idx);
 }
@@ -2863,9 +2877,13 @@ static void showLinkConfirmPopup(int idx) {
   lv_obj_set_style_radius(btn_no, UI_RADIUS_BTN, 0);
   lv_obj_add_event_cb(btn_no, [](lv_event_t *e) {
     releaseScreen(&scr_link_confirm);
+    if (g_link_preview_from_id) {
+      g_link_preview_from_id = false;
+      showIdInputPopup(link_flow_is_bambu, false);
+    }
   }, LV_EVENT_CLICKED, NULL);
   lv_obj_t *lbl_no = lv_label_create(btn_no);
-  lv_label_set_text(lbl_no, T(STR_CANCEL));
+  lv_label_set_text(lbl_no, g_link_preview_from_id ? T(STR_BACK) : T(STR_CANCEL));
   linkConfirmCaption(lbl_no);
   styleLeaveButton(btn_no);
 }
@@ -4569,6 +4587,7 @@ void handleSpoolFlowDeferredActions() {
         const char *ccol = cdoc["filament"]["color_hex"] | "";
         if (ccol[0] == '#') ccol++;
         if (ccol[0]) snprintf(look.color_hex, sizeof(look.color_hex), "#%s", ccol);
+        g_copy_preview_from_id = true;
         showCopyConfirmPopup(cid, cfid, ctmpl, crem, cini, cspw, &look);
       } else {
         idPadSay(T(STR_LINK_JSON_ERR), true);

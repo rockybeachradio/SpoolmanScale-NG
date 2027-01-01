@@ -50,6 +50,7 @@ struct StatEntry {
   uint32_t last_at;
   uint32_t suppressed;
   BackendEndpointRate rate;
+  bool rate_refused;
 };
 struct StatEvent { uint32_t at; int16_t idx; };
 struct Stats {
@@ -227,6 +228,24 @@ static void statsSent(int idx) {
 static void statsResult(int idx, int code) {
   CentralLock l;
   if (s_stats && idx >= 0) s_stats->entries[idx].last = code;
+}
+
+bool backendRequestLimitReached() {
+  const uint32_t now = millis();
+  BackendBucket bucket;
+  portENTER_CRITICAL(&s_guard_mux);
+  bucket = s_bucket;
+  portEXIT_CRITICAL(&s_guard_mux);
+  if (bucket.started && !bucket.available(now, false)) return true;
+  CentralLock l;
+  if (s_stats) {
+    for (auto& e : s_stats->entries) {
+      if (!e.used || !e.rate_refused) continue;
+      if (e.rate.recent(now) >= BACKEND_ENDPOINT_LIMIT) return true;
+      e.rate_refused = false;
+    }
+  }
+  return false;
 }
 
 void backendRequestStatsVisit(void (*visit)(const BackendRequestStat&, void*), void* ctx) {

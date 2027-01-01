@@ -76,6 +76,10 @@ static String climateJson() {
   return String(b);
 }
 
+static const char* requestLimitText() {
+  return T(backendRequestLimitReached() ? STR_REQ_LIMIT_REACHED : STR_REQ_LIMIT_OK);
+}
+
 static String statusJson() {
   String j = "{";
   j += "\"version\":\"" + jsonEsc(FW_VERSION) + "\"";
@@ -121,6 +125,7 @@ static String statusJson() {
     j += ",\"diagText\":\"" +
          jsonEsc(dc == DIAG_NONE ? T(STR_W_S_DIAG_OK) : T(diagTitleString(dc))) + "\"";
   }
+  j += ",\"requestLimit\":\"" + jsonEsc(requestLimitText()) + "\",\"requestLimited\":" + (backendRequestLimitReached() ? "true" : "false");
   j += ",\"sd\":" + String(sd_available ? "true" : "false");
   j += ",\"scans\":" + String(scan_count);
   j += ",\"config\":" + String(webConfigEnabled() ? "true" : "false");
@@ -330,6 +335,21 @@ static String requestTableRows() {
   return h;
 }
 
+String webBackendRequestsCard() {
+  String h;
+  h += F("<div class='card wide'><h2>");
+  h += g_lang == LANG_DE ? "Backend-Anfragen (letzte 10 Min.)" :
+       g_lang == LANG_FR ? "Requêtes backend (10 dernières min)" : "Backend requests (last 10 min)";
+  h += F("</h2><div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:13px'><thead><tr><th style='text-align:left;padding:6px 4px'>Endpoint</th><th style='text-align:right;padding:6px 4px'>");
+  h += g_lang == LANG_DE ? "Anzahl" : g_lang == LANG_FR ? "Nombre" : "Count";
+  h += F("</th><th style='text-align:right;padding:6px 4px'>");
+  h += g_lang == LANG_DE ? "Letztes Ergebnis" : g_lang == LANG_FR ? "Dernier résultat" : "Last result";
+  h += F("</th></tr></thead><tbody id='br-rows'>");
+  h += requestTableRows();
+  h += F("</tbody></table></div></div>\n");
+  return h;
+}
+
 static String body() {
   String h;
   h.reserve(7400);
@@ -494,6 +514,16 @@ static String body() {
   h += row(T(STR_W_R_BACKEND), backendNameWithLink());
   h += row(T(STR_W_R_ADDRESS), htmlEsc(backendBaseUrl()), true);
   h += row(T(STR_W_R_REACHABLE), pill(sm_reachable, STR_W_S_YES, STR_W_S_NO));
+  {
+    const bool limited = backendRequestLimitReached();
+    h += F("<div class='row'><span class='k'>");
+    h += T(STR_REQ_LIMIT);
+    h += F("</span><span class='v'><span class='pill ");
+    h += limited ? F("wr") : F("ok");
+    h += F("' id='rql'>");
+    h += T(limited ? STR_REQ_LIMIT_REACHED : STR_REQ_LIMIT_OK);
+    h += F("</span></span></div>");
+  }
   h += row(T(STR_W_R_SCANS), String(scan_count));
   h += F("</div></div>");
 
@@ -553,16 +583,6 @@ static String body() {
   }
   h += F("</div>");
 
-  h += F("<div class='card wide'><h2>");
-  h += g_lang == LANG_DE ? "Backend-Anfragen (letzte 10 Min.)" :
-       g_lang == LANG_FR ? "Requêtes backend (10 dernières min)" : "Backend requests (last 10 min)";
-  h += F("</h2><div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;font-size:13px'><thead><tr><th style='text-align:left;padding:6px 4px'>Endpoint</th><th style='text-align:right;padding:6px 4px'>");
-  h += g_lang == LANG_DE ? "Anzahl" : g_lang == LANG_FR ? "Nombre" : "Count";
-  h += F("</th><th style='text-align:right;padding:6px 4px'>");
-  h += g_lang == LANG_DE ? "Letztes Ergebnis" : g_lang == LANG_FR ? "Dernier résultat" : "Last result";
-  h += F("</th></tr></thead><tbody id='br-rows'>");
-  h += requestTableRows();
-  h += F("</tbody></table></div></div>\n");
 
   h += F("</div>");
 
@@ -579,6 +599,8 @@ static String body() {
          "if(q&&d.i2c)q.textContent=d.i2c;"
          "const g=document.getElementById('diag');"
          "if(g&&d.diagText)g.textContent=d.diagText;"
+         "const rl=document.getElementById('rql');"
+         "if(rl&&typeof d.requestLimit==='string'){rl.textContent=d.requestLimit;rl.className=d.requestLimited?'pill wr':'pill ok';}"
          "}).catch(()=>{});}"
          "function dgTick(){if(document.hidden)return;"
          "fetch('/api/diagnostics',{cache:'no-store'}).then(r=>r.json()).then(d=>{"
@@ -588,8 +610,7 @@ static String body() {
          "+'<span class=\"dgb '+it.state+'\">'+it.badge+'</span></div>'"
          "+'<div class=\"dgs\">'+it.sub+'</div></div>').join('');"
          "}).catch(()=>{});}"
-         "function brTick(){if(document.hidden)return;fetch('/api/backend-requests',{cache:'no-store'}).then(r=>r.ok?r.text():null).then(t=>{const b=document.getElementById('br-rows');if(b&&t!==null)b.innerHTML=t;}).catch(()=>{});}"
-         "dgTick();setInterval(wtTick,2000);setInterval(dgTick,2000);setInterval(brTick,6000);"
+         "dgTick();setInterval(wtTick,2000);setInterval(dgTick,2000);"
          "document.addEventListener('visibilitychange',wtTick);"
          "const i2cB=document.getElementById('i2cbtn');"
          "if(i2cB)i2cB.addEventListener('click',()=>{"

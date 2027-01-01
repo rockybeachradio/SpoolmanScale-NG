@@ -288,12 +288,18 @@ void showCopyConfirmPopup(int template_spool_id, int template_filament_id,
   lv_obj_add_event_cb(btn_no, [](lv_event_t *e) {
     logSD("BTN: CopyConfirm -> Cancel (back to list)");
     closeCopyConfirmPopup();
+    if (g_copy_preview_from_id) {
+      // Typed in by ID: Back returns to the ID pad.
+      g_copy_preview_from_id = false;
+      showIdInputPopup(strlen(g_tag.tray_uuid) == 32, true);
+      return;
+    }
     // Back to whichever list the template came from.
     if (scr_copy_list) lv_obj_clear_flag(scr_copy_list, LV_OBJ_FLAG_HIDDEN);
     linkPickerShowList();
   }, LV_EVENT_CLICKED, NULL);
   lv_obj_t *lbl_no = lv_label_create(btn_no);
-  lv_label_set_text(lbl_no, T(STR_CANCEL));
+  lv_label_set_text(lbl_no, g_copy_preview_from_id ? T(STR_BACK) : T(STR_CANCEL));
   lv_obj_set_style_text_font(lbl_no, UI_FONT_TITLE, 0);
   lv_obj_center(lbl_no);
   styleLeaveButton(btn_no);

@@ -72,6 +72,8 @@ static void selectOption(String &h, const char *value, int label) {
 
 static void selectRowEnd(String &h) { h += F("</select></div></div>"); }
 
+String webBackendRequestsCard();   // page_status.cpp
+
 static String body() {
   String h;
   h.reserve(7000);
@@ -114,6 +116,7 @@ static String body() {
   // with or without a card, and it is the only log most devices have.
   h += sessionLogCard();
   h += screenshotCard();
+  h += webBackendRequestsCard();
   h += F("</div>");
 
   h += sessionLogScript();
@@ -268,6 +271,8 @@ static String body() {
          "document.addEventListener('visibilitychange',()=>"
          "{if(!document.hidden)loadLogs();});"
          "</script>");
+  // Local counters from the scale only; no backend request.
+  h += F("<script>function brTick(){if(document.hidden)return;fetch('/api/backend-requests',{cache:'no-store'}).then(r=>r.ok?r.text():null).then(t=>{const b=document.getElementById('br-rows');if(b&&t!==null)b.innerHTML=t;}).catch(()=>{});}setInterval(brTick,6000);</script>");
   return h;
 }
 

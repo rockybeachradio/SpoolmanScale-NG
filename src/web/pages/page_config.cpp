@@ -406,7 +406,7 @@ static void addEnergyCard(String &h) {
   h += String(pOff);
   h += F("' oninput='enLbl(this,30)'><output>");
   h += tmoLbl(pOff, 30);
-  h += F("</output></div></div><div class='field'><label>");
+  h += F("</output></div></div><div class='field' id='deep-sleep-setting'><label>");
   h += T(STR_SLEEP_LABEL);
   h += F("</label><div class='range'>"
          "<input id='en-slp' type='range' min='3' max='121' step='1' value='");
@@ -500,7 +500,19 @@ static void addRebootCard(String &h) {
   else                        h += F("Restarts the scale. Settings are kept.");
   h += F("</p><div class='inrow'><button class='quiet' id='rb-b' type='button' data-ic='pw'>");
   h += T(STR_W_RESTART);
-  h += F("</button></div></div>");
+  h += F("</button></div><p class='hint' style='margin-top:12px;margin-bottom:0'>");
+  if (g_lang == LANG_DE) {
+    h += F("Automatischer Tiefschlaf: Die Einstellung &bdquo;Tiefschlaf nach (Min.)&ldquo; befindet sich unter ");
+  } else if (g_lang == LANG_FR) {
+    h += F("Veille profonde automatique : le réglage &laquo; Veille profonde après (min) &raquo; se trouve sous ");
+  } else {
+    h += F("Automatic deep sleep: &quot;Deep sleep after (min.)&quot; is found under ");
+  }
+  h += F("<a href='/config#display' id='go-deep-sleep' style='color:var(--accent)'>");
+  h += htmlEsc(T(STR_TILE_DISPLAY));
+  h += F("</a>");
+  h += F(".");
+  h += F("</p></div>");
 }
 
 // Navigation Tabs, moved from the theme page into the WebUI section.
@@ -683,6 +695,16 @@ static void addSectionScript(String &h) {
          // A link inside the page (#system from the wake switch's lock) opens
          // its section as a reload does.
          "openHash();window.addEventListener('hashchange',openHash);"
+         "const sleepLink=document.getElementById('go-deep-sleep');"
+         "if(sleepLink)sleepLink.addEventListener('click',e=>{"
+         "if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;"
+         "const d=document.querySelector('details.sec[data-sec=\"display\"]');if(!d)return;"
+         "e.preventDefault();"
+         "secs.forEach(o=>{if(o!==d&&o.open){blurIn(o);lockSecrets(o,true);o.open=false;}});"
+         "d.open=true;lockSecrets(d,false);"
+         "history.replaceState(null,'','#display');"
+         "setTimeout(()=>{const f=document.getElementById('deep-sleep-setting');if(f)f.scrollIntoView({behavior:'smooth',block:'center'});},100);"
+         "});"
          "}catch(e){console.error('sections',e);}"
          "</script>");
 }

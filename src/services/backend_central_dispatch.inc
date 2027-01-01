@@ -196,6 +196,7 @@ int BackendHttp::centralDispatch(const char* type, uint8_t* payload, Stream* str
       snprintf(name, sizeof(name), "%s", e.name);
       if (!allowed && safety && !interactive_) {
         throttle = true;
+        e.rate_refused = true;
         ++e.suppressed;
       } else if (!allowed && warn) warnWrite = true;
     }

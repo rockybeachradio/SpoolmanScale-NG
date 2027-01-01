@@ -163,6 +163,8 @@ struct BackendRequestStat {
 };
 static constexpr int BACKEND_STAT_ROWS = 40;
 void backendRequestStatsVisit(void (*visit)(const BackendRequestStat&, void*), void* ctx);
+// Local state only: whether background requests are currently held by a request limit.
+bool backendRequestLimitReached();
 
 struct CachedBody;
 class BackendCaptureStream : public Stream {

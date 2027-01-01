@@ -39,6 +39,7 @@ DiagRow s_row_wifi    = {};
 DiagRow s_row_backend = {};
 DiagRow s_row_mem     = {};
 DiagRow s_row_sys     = {};
+lv_obj_t *s_limit = nullptr;
 lv_obj_t *s_requests = nullptr;
 uint32_t s_requests_at = 0;
 uint32_t s_requests_hash = 0;
@@ -160,6 +161,15 @@ void refreshDiagnostics() {
     setRow(s_row_backend, sm_reachable ? UI_COL_GOOD : UI_COL_BAD, badge, sub);
   }
 
+  if (s_limit) {
+    const bool limited = backendRequestLimitReached();
+    char line[128];
+    snprintf(line, sizeof(line), "%s: %s", T(STR_REQ_LIMIT),
+             T(limited ? STR_REQ_LIMIT_REACHED : STR_REQ_LIMIT_OK));
+    if (strcmp(lv_label_get_text(s_limit), line) != 0) lv_label_set_text(s_limit, line);
+    lv_obj_set_style_text_color(s_limit, lv_color_hex(limited ? UI_COL_WARN : UI_COL_INK_SOFT), 0);
+  }
+
   // 5. Memory
   const uint32_t free_heap = ESP.getFreeHeap() / 1024U;
   const uint32_t min_heap  = ESP.getMinFreeHeap() / 1024U;
@@ -223,6 +233,7 @@ void closeDiagnosticsScreen() {
     s_timer = nullptr;
   }
   releaseScreen(&s_scr);
+  s_limit = nullptr;
   s_row_scale = s_row_nfc = s_row_wifi = s_row_backend = s_row_mem = s_row_sys = {};
 }
 
@@ -284,6 +295,18 @@ void showDiagnosticsScreen() {
   s_row_nfc     = makeDiagRow(list, "NFC Reader");
   s_row_wifi    = makeDiagRow(list, "WiFi");
   s_row_backend = makeDiagRow(list, "Backend");
+  {
+    // One more line inside the existing Backend row.
+    lv_obj_t *card = lv_obj_get_parent(s_row_backend.sub);
+    lv_obj_set_height(card, 57);
+    s_limit = lv_label_create(card);
+    lv_obj_set_style_text_font(s_limit, &lv_font_montserrat_ext_12, 0);
+    lv_obj_set_style_text_color(s_limit, lv_color_hex(UI_COL_INK_SOFT), 0);
+    lv_obj_set_width(s_limit, 418);
+    lv_label_set_long_mode(s_limit, LV_LABEL_LONG_DOT);
+    lv_obj_set_pos(s_limit, 26, 38);
+    lv_label_set_text(s_limit, "");
+  }
   s_row_mem     = makeDiagRow(list, "Memory");
   s_row_sys     = makeDiagRow(list, "System");
 

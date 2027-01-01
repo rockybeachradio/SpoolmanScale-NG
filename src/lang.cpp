@@ -778,7 +778,7 @@ const char* const STRINGS[][3] = {
   { "Farbe",             "Hex Color",            "Couleur" },  // STR_LBL_HEX_COLOR
   { "Produktionsdatum",  "Production date",      "Date de production" },  // STR_LBL_PRODUCTION_DATE
   { "Artikelnr.",        "Article no.",          "Réf. article" },  // STR_LBL_ARTICLE_NO_SHORT
-  { "Leergewicht Spule", "Spool weight (empty)", "Poids bobine vide" },  // STR_LBL_SPOOL_WEIGHT_EMPTY
+  { "Leerspulengewicht", "Empty spool weight", "Poids bobine vide" },  // STR_LBL_SPOOL_WEIGHT_EMPTY
 
   // Status bar address selector
   { "Im Statusbalken zeigen", "Show in status bar", "Afficher dans la barre d'état" },  // STR_BTN_IP_STATUSBAR
@@ -1126,9 +1126,9 @@ const char* const STRINGS[][3] = {
   { "Hardware",
     "Hardware",
     "Matériel" },  // STR_W_C_HARDWARE
-  { "Bestandsverwaltung",
-    "Inventory",
-    "Gestion des stocks" },  // STR_W_C_INVENTORY
+  { "Backend",
+    "Backend",
+    "Backend" },  // STR_W_C_INVENTORY
   { "Zugriff",
     "Access",
     "Accès" },  // STR_W_C_ACCESS
@@ -5187,6 +5187,15 @@ const char* const STRINGS[][3] = {
   { "Nur Hintergrundabfragen. Aktionen am Gerät werden nie gebremst.",
     "Background requests only. Actions on the scale are never slowed down.",
     "Requêtes d'arrière-plan uniquement. Les actions sur la balance ne sont jamais ralenties." },  // STR_BG_HINT
+  { "Anfragelimit",
+    "Request limit",
+    "Limite de requêtes" },  // STR_REQ_LIMIT
+  { "OK",
+    "OK",
+    "OK" },  // STR_REQ_LIMIT_OK
+  { "erreicht (Hintergrundanfragen zurückgestellt)",
+    "reached (background requests postponed)",
+    "atteinte (requêtes en arrière-plan différées)" },  // STR_REQ_LIMIT_REACHED
 };
 
 StringID tagWriteResultString(uint8_t code) {
