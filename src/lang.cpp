@@ -3938,22 +3938,22 @@ const char* const STRINGS[][3] = {
   { "%+.0f g, prüfen", "%+.0f g, check", "%+.0f g, à vérifier" },  // STR_WB_RISE
   // The weight popup (weight_popup.cpp). Its first line when the spool
   // reads heavier than stored; %s is the backend's name. 436 px at f14.
-  { "Schwerer als in %s: Beutel drauf? Andere Spule?",
-    "Heavier than in %s: bag on it? Another spool?",
-    "Plus lourde que dans %s : sachet ? Autre bobine ?" },  // STR_WP_RISE_LINE
+  { "Schwerer als %s: Beutel? Andere Spule?",
+    "Heavier than %s: bag? Another spool?",
+    "Plus lourd que %s : sachet ? Autre bobine ?" },  // STR_WP_RISE_LINE
   // The large button, f24, 436 px with a tick before it.
   { "%.0f g senden",          "Send %.0f g",        "Envoyer %.0f g" },  // STR_WP_SEND
   { "%.0f g trotzdem senden", "Send %.0f g anyway", "Envoyer %.0f g quand même" },  // STR_WP_SEND_ANYWAY
-  // Under it while the bag switch is on: the reading, and what came off it.
-  { "%.0f g abzüglich %.0f g Beutel", "%.0f g less %.0f g for the bag",
-    "%.0f g moins %.0f g de sachet" },  // STR_WP_BAG_MINUS
+  // The button that saves with the bag subtracted: result and bag weight.
+  { "%.0f g", "%.0f g",
+    "%.0f g" },  // STR_WP_BAG_MINUS
   { "Reaktivieren",                   "Reactivate",                     "Réactiver" },  // STR_WP_REACTIVATE
   { "Rest wird %.0f g", "Remaining becomes %.0f g",
     "Le reste passe à %.0f g" },  // STR_WP_REACT_SUB
   // The two switch rows under it: title f16, subtitle f12.
   { "Im Beutel gewogen",          "Weighed in the bag",              "Pesée dans le sachet" },  // STR_WP_BAG_ROW
-  { "zieht %.0f g ab",            "takes off %.0f g",                "retire %.0f g" },  // STR_WP_BAG_SUB
-  { "mit Beutel wären es %.0f g", "with the bag it would be %.0f g", "avec le sachet : %.0f g" },  // STR_WP_BAG_HINT
+  { "Ohne Beutel speichern",      "Save without bag",                "Enregistrer sans sachet" },  // STR_WP_SAVE_NO_BAG
+  { "kein Beutelgewicht",         "no bag weight set",               "aucun poids de sachet" },  // STR_WP_NO_BAG_SET
   { "Automatisch senden",         "Send automatically",              "Envoi automatique" },  // STR_WP_AUTO_ROW
   { "nach 4 s Ruhe, ohne Beutel", "after 4 s at rest, without bag",
     "après 4 s immobile, sans sachet" },  // STR_WP_AUTO_SUB

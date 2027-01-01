@@ -426,15 +426,15 @@ STR_WB_SENT	16	160	NEVER	src/ui/weight_button.cpp main screen button, behind an 
 STR_WB_UNCHANGED	16	160	NEVER	src/ui/weight_button.cpp main screen button, behind an icon
 STR_WB_RISE	16	160	NEVER	src/ui/weight_button.cpp main screen button, behind an icon
 STR_WB_NO_SPOOL	16	160	NEVER	src/ui/weight_button.cpp main screen button, behind an icon
-STR_WP_RISE_LINE	14	436	NEVER	src/ui/weight_popup.cpp first line, %s = backend name
+STR_WP_RISE_LINE	16	390	NEVER	src/ui/weight_popup.cpp first line, %s = backend name
 STR_WP_SEND	22	390	NEVER	src/ui/weight_popup.cpp large button, behind a tick
 STR_WP_SEND_ANYWAY	22	390	NEVER	src/ui/weight_popup.cpp large button
-STR_WP_BAG_MINUS	12	436	NEVER	src/ui/weight_popup.cpp under the large button
+STR_WP_BAG_MINUS	18	202	NEVER	src/ui/weight_popup.cpp save with bag
 STR_WP_REACTIVATE	22	390	NEVER	src/ui/weight_popup.cpp large button, behind an icon
 STR_WP_REACT_SUB	12	436	NEVER	src/ui/weight_popup.cpp under the large button
-STR_WP_BAG_ROW	16	330	NEVER	src/ui/weight_popup.cpp switch row title
-STR_WP_BAG_SUB	12	330	NEVER	src/ui/weight_popup.cpp switch row subtitle
-STR_WP_BAG_HINT	12	330	NEVER	src/ui/weight_popup.cpp switch row subtitle
+STR_WP_BAG_ROW	16	202	NEVER	src/ui/weight_popup.cpp save with bag
+STR_WP_SAVE_NO_BAG	16	202	NEVER	src/ui/weight_popup.cpp save without bag
+STR_WP_NO_BAG_SET	14	202	NEVER	src/ui/weight_popup.cpp disabled bag button
 STR_WP_AUTO_ROW	16	290	NEVER	src/ui/scale_menu.cpp list row with help circle (popup row is wider)
 STR_WP_AUTO_SUB	12	290	NEVER	src/ui/scale_menu.cpp list row with help circle (popup row is wider)
 STR_WP_ARCHIVE	14	90	NEVER	src/ui/weight_popup.cpp 120 px button, behind an icon

@@ -115,16 +115,16 @@ static String body() {
   h += F("<div class='grid'>");
 
   // Display Layout card (NG <-> Detail + Header Clock), takes effect live.
-  h += F("<div class='card wide'><h2>");
+  h += F("<details class='card wide' id='theme-list' open><summary><h2>");
   h += T(STR_W_C_THEME);
-  h += F("</h2><p class='hint' style='margin-bottom:14px'>");
+  h += F("</h2></summary><p class='hint' style='margin-bottom:14px'>");
   h += T(STR_W_THEME_HINT);
   h += F("</p><div class='tgrid' id='tgrid'></div>"
          // Shown while the palette that would run is a light one: the panel
          // builds a frame in strips, which a light palette makes visible.
          "<p class='hint' id='tlight' style='margin-top:12px' hidden>");
   h += T(STR_W_THEME_LIGHT_NOTE);
-  h += F("</p></div>");
+  h += F("</p></details>");
 
   // The palette follows the backend: the family from it, light or dark from
   // the choice above.
@@ -151,9 +151,9 @@ static String body() {
          "<label class='switch'><input type='checkbox' id='webos'><i></i></label></div></div></div>");
 
   // Own colours over it: an accent, a tone and its strength.
-  h += F("<div class='card wide'><h2>");
+  h += F("<details class='card wide' id='theme-own' open><summary><h2>");
   h += T(STR_W_THEME_OWN_H);
-  h += F("</h2><p class='hint'>");
+  h += F("</h2></summary><p class='hint'>");
   h += T(STR_W_THEME_OWN_HINT);
   h += F("</p><div class='csec'><div><div class='clbl'>");
   h += T(STR_W_THEME_PRESETS);
@@ -182,7 +182,7 @@ static String body() {
   h += T(STR_W_THEME_PREVIEW);
   h += F("</div><div class='cprev' id='cprev'></div><div class='inrow'><button class='quiet' id='creset' type='button' data-ic='back'>");
   h += T(STR_W_THEME_RESET);
-  h += F("</button></div></div></div></div>");
+  h += F("</button></div></div></div></details>");
 
 
 

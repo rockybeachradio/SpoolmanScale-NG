@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <lvgl.h>
 #include <cstdio>
+#include <cstdint>
 #include <math.h>
 
 #include "app/app_state.h"
@@ -37,7 +38,7 @@
 #define WP_ROW_Y0       138
 #define WP_ROW_H         46
 #define WP_ROW_STEP      52
-#define WP_SWITCH_ROWS_MAX 2  // bag, automatic sending
+#define WP_SWITCH_ROWS_MAX 2  // keeps the popup one height
 #define WP_BOTTOM_H      46
 #define WP_BOX_EXTRA     12    // the margin under the last row, and the border
 #define WP_ARCHIVE_W    120
@@ -66,7 +67,7 @@ static SpoolChoice s_list_choice;
 struct WpView {
   lv_obj_t *line1, *change, *diff;
   lv_obj_t *primary, *main_lbl, *main_sub;
-  lv_obj_t *bag_row, *bag_sub, *bag_state;
+  lv_obj_t *bag_btn, *bag_lbl, *bag_sub;
   lv_obj_t *auto_row, *auto_state;
 };
 static WpView s_v = {};
@@ -74,17 +75,21 @@ static WpView s_v = {};
 // The reading when the popup opened. Every number on it and every write it
 // makes comes from this one value, so what the user read is what lands.
 static float s_gross_g = 0.0f;
-// "Weighed in the bag", off every time the popup opens: a spool in use is
-// weighed bare almost always (Nikolai, 26.10.2026).
-static bool  s_bag_on  = false;
+// The bag weight when the popup opened. Each save button says which of the
+// two results it writes.
+static float s_bag_g = 0.0f;
 // The spool those numbers were read for. Another spool loaded under an open
 // popup would otherwise take this popup's weight (weightPopupTick()).
 static int   s_spool_id = 0;
 
-static float bagG() { return s_bag_on ? bag_weight_g : 0.0f; }
+static float bagValueG() {
+  const float g = s_gross_g - (float)sm_spool_weight - s_bag_g;
+  return g < 0.0f ? 0.0f : g;
+}
 
+// Default weight without subtracting the bag, also used by Options.
 static float newG() {
-  const float g = s_gross_g - (float)sm_spool_weight - bagG();
+  const float g = s_gross_g - (float)sm_spool_weight;
   return g < 0.0f ? 0.0f : g;
 }
 
@@ -190,50 +195,79 @@ static void wpPaintHeader(float g, bool rise) {
   snprintf(buf, sizeof(buf), "%+.0f g", g - sm_remaining);
   lv_label_set_text(s_v.diff, sm_archived ? "" : buf);
   lv_obj_set_style_text_color(s_v.diff, lv_color_hex(rise ? UI_COL_WARN : UI_COL_INK_SOFT), 0);
+
+  // Keep the backend change clear of the delta on the right.
+  lv_obj_update_layout(s_v.diff);
+  int w = WP_HEAD_W;
+  if (!sm_archived) w -= lv_obj_get_width(s_v.diff) + WP_GAP;
+  lv_obj_set_width(s_v.change, w > 0 ? w : 1);
 }
 
-static void wpPaintPrimary(float g, bool rise) {
-  char num[48], buf[64], sub[64] = "";
+static void wpPaintChoice(lv_obj_t *btn, lv_obj_t *title, lv_obj_t *value, bool in_bag) {
+  const bool disabled = in_bag && s_bag_g <= 0.0f;
+  const float g = in_bag ? bagValueG() : newG();
+  const bool rise = !disabled && !sm_archived && g - sm_remaining > AUTO_WEIGHT_RISE_G;
+  char t[64], v[64];
   uint32_t bg = UI_COL_OK_BG, line = UI_COL_OK_BG_PRESSED, ink = UI_COL_OK_TEXT;
-  if (sm_archived) {
-    snprintf(buf, sizeof(buf), LV_SYMBOL_REFRESH "  %s", T(STR_WP_REACTIVATE));
-    snprintf(sub, sizeof(sub), T(STR_WP_REACT_SUB), g);
-    bg = UI_COL_GO_BG; line = UI_COL_ACCENT; ink = UI_COL_ACCENT;
-  } else if (rise) {
-    // Still possible, but no longer the obvious thing to do.
-    snprintf(buf, sizeof(buf), T(STR_WP_SEND_ANYWAY), g);
-    bg = UI_COL_ROW; line = UI_COL_LINE; ink = UI_COL_INK_2;
-  } else {
-    snprintf(num, sizeof(num), T(STR_WP_SEND), g);
-    snprintf(buf, sizeof(buf), LV_SYMBOL_OK "  %s", num);
-  }
-  if (!sm_archived && s_bag_on) snprintf(sub, sizeof(sub), T(STR_WP_BAG_MINUS), g + bag_weight_g, bag_weight_g);
 
-  lv_obj_set_style_bg_color(s_v.primary, lv_color_hex(bg), 0);
-  lv_obj_set_style_border_color(s_v.primary, lv_color_hex(line), 0);
-  lv_label_set_text(s_v.main_lbl, buf);
-  lv_obj_set_style_text_color(s_v.main_lbl, lv_color_hex(ink), 0);
-  lv_label_set_text(s_v.main_sub, sub);
-  const bool has_sub = sub[0] != '\0';
-  lv_obj_align(s_v.main_lbl, LV_ALIGN_CENTER, 0, has_sub ? -WP_PRIMARY_SUB_DY / 2 : 0);
-  lv_obj_align(s_v.main_sub, LV_ALIGN_CENTER, 0, WP_PRIMARY_SUB_DY);
-}
+  if (in_bag) snprintf(t, sizeof(t), "%s", T(STR_WP_BAG_ROW));
+  else        snprintf(t, sizeof(t), "%s", T(STR_WP_SAVE_NO_BAG));
 
-// When the spool reads heavier than stored and the switch is off, the row
-// says what the bag would make of it: the likeliest explanation, one tap away.
-static void wpPaintBag(float g, bool rise) {
-  if (!s_v.bag_row) return;
-  const bool hint = rise && !s_bag_on;
-  char buf[48];
-  if (hint) {
-    const float with_bag = g - bag_weight_g;
-    snprintf(buf, sizeof(buf), T(STR_WP_BAG_HINT), with_bag < 0.0f ? 0.0f : with_bag);
+  if (disabled) {
+    snprintf(v, sizeof(v), "%s", T(STR_WP_NO_BAG_SET));
+    bg = UI_COL_SURFACE; line = UI_COL_LINE; ink = UI_COL_CAPTION;
+    lv_obj_add_state(btn, LV_STATE_DISABLED);
   } else {
-    snprintf(buf, sizeof(buf), T(STR_WP_BAG_SUB), bag_weight_g);
+    lv_obj_clear_state(btn, LV_STATE_DISABLED);
+    if (sm_archived) {
+      snprintf(v, sizeof(v), "%s: %.0f g", T(STR_WP_REACTIVATE), g);
+      bg = UI_COL_GO_BG; line = UI_COL_ACCENT; ink = UI_COL_ACCENT;
+    } else if (in_bag) {
+      snprintf(v, sizeof(v), T(STR_WP_BAG_MINUS), g);
+      if (rise) {
+        bg = UI_COL_ROW; line = UI_COL_LINE; ink = UI_COL_INK_2;
+      }
+    } else {
+      if (rise) {
+        snprintf(v, sizeof(v), T(STR_WP_SEND_ANYWAY), g);
+        bg = UI_COL_ROW; line = UI_COL_LINE; ink = UI_COL_INK_2;
+      } else {
+        snprintf(v, sizeof(v), "%.0f g", g);
+      }
+    }
   }
-  lv_label_set_text(s_v.bag_sub, buf);
-  lv_obj_set_style_text_color(s_v.bag_sub, lv_color_hex(hint ? UI_COL_WARN : UI_COL_CAPTION), 0);
-  wpPaintSwitch(s_v.bag_row, s_v.bag_state, s_bag_on, hint ? UI_COL_WARN : 0);
+  lv_obj_set_style_bg_color(btn, lv_color_hex(bg), 0);
+  lv_obj_set_style_border_color(btn, lv_color_hex(line), 0);
+  lv_label_set_text(title, t);
+  lv_label_set_text(value, v);
+  lv_obj_set_style_text_color(title, lv_color_hex(ink), 0);
+  lv_obj_set_style_text_color(value, lv_color_hex(ink), 0);
+
+  const bool active = !disabled && !sm_archived;
+  lv_obj_set_style_text_font(title, active || disabled ? UI_FONT_BODY : UI_FONT_SMALL, 0);
+  lv_obj_set_style_text_font(value, active ? UI_FONT_TITLE : UI_FONT_SMALL, 0);
+  // Use a smaller font only if a long translation or number would not fit.
+  auto fit = [](lv_obj_t *l, const char *text) {
+    const lv_font_t *fonts[] = {UI_FONT_TITLE, UI_FONT_BODY, UI_FONT_SMALL};
+    const lv_font_t *cur = lv_obj_get_style_text_font(l, LV_PART_MAIN);
+    int start = 0;
+    while (start < 2 && fonts[start] != cur) start++;
+    for (int i = start; i < 3; i++) {
+      lv_point_t size;
+      lv_txt_get_size(&size, text, fonts[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+      cur = fonts[i];
+      if (size.x <= (WP_INNER_W - WP_GAP) / 2 - 12) break;
+    }
+    lv_obj_set_style_text_font(l, cur, 0);
+  };
+  fit(title, t);
+  fit(value, v);
+  lv_obj_set_height(title, lv_font_get_line_height(lv_obj_get_style_text_font(title, LV_PART_MAIN)));
+  lv_obj_set_height(value, lv_font_get_line_height(lv_obj_get_style_text_font(value, LV_PART_MAIN)));
+  lv_obj_set_style_text_opa(title, disabled ? LV_OPA_60 : LV_OPA_COVER, 0);
+  lv_obj_set_style_text_opa(value, disabled ? LV_OPA_60 : LV_OPA_COVER, 0);
+  lv_obj_align(title, LV_ALIGN_CENTER, 0, -14);
+  lv_obj_align(value, LV_ALIGN_CENTER, 0, 13);
 }
 
 static void wpRefresh() {
@@ -241,8 +275,8 @@ static void wpRefresh() {
   const float g = newG();
   const bool rise = risen();
   wpPaintHeader(g, rise);
-  wpPaintPrimary(g, rise);
-  wpPaintBag(g, rise);
+  wpPaintChoice(s_v.primary, s_v.main_lbl, s_v.main_sub, false);
+  wpPaintChoice(s_v.bag_btn, s_v.bag_lbl, s_v.bag_sub, true);
   if (s_v.auto_row) wpPaintSwitch(s_v.auto_row, s_v.auto_state, g_auto_weight, 0);
 }
 
@@ -253,15 +287,17 @@ static void wpRefresh() {
 static void wpPrimaryClicked(lv_event_t *e) {
   // A tap in the pass the spool changed in, before the tick took the popup down.
   if (sm_id != s_spool_id) { closeWeightPopups(); return; }
-  const float g = newG();
+  const bool in_bag = lv_event_get_user_data(e) != nullptr;
+  if (in_bag && s_bag_g <= 0.0f) return;
+  const float g = in_bag ? bagValueG() : newG();
   if (sm_archived) {
     logSDf("UI: weight popup -> reactivate spool %d at %.0f g", sm_id, g);
     // Deferred like every other network call reached from a callback.
     reactivate_weight_g = g;
     reactivate_pending  = true;
   } else {
-    logSDf("UI: weight popup -> send %.0f g for spool %d (bag %s)", g, sm_id, s_bag_on ? "on" : "off");
-    confirmQueueWeight(g, s_gross_g - bagG());
+    logSDf("UI: weight popup -> send %.0f g for spool %d (bag %s)", g, sm_id, in_bag ? "on" : "off");
+    confirmQueueWeight(g, s_gross_g - (in_bag ? s_bag_g : 0.0f));
     // Sent by hand: the automatic weighing must not send this spool again.
     // The button says what happened once the queued write has an answer
     // (confirm_popup.cpp, CJ_WEIGHT), not before.
@@ -271,34 +307,36 @@ static void wpPrimaryClicked(lv_event_t *e) {
 }
 
 static void wpBuildHeaderAndPrimary(lv_obj_t *box) {
-  s_v.line1 = wpLabel(box, "", UI_FONT_SMALL, UI_COL_INK_SOFT);
+  s_v.line1 = wpLabel(box, "", UI_FONT_BODY, UI_COL_INK_SOFT);
   labelDotLine(s_v.line1, WP_HEAD_W);
-  lv_obj_set_pos(s_v.line1, WP_X, 6);
-  s_v.change = wpLabel(box, "", UI_FONT_BODY, UI_COL_INK_2);
-  lv_obj_set_pos(s_v.change, WP_X, 28);
-  s_v.diff = wpLabel(box, "", UI_FONT_BODY, UI_COL_INK_SOFT);
-  lv_obj_align(s_v.diff, LV_ALIGN_TOP_RIGHT, -WP_X_CLEAR, 28);
+  lv_obj_set_pos(s_v.line1, WP_X, 4);
+  s_v.change = wpLabel(box, "", UI_FONT_TITLE, UI_COL_INK_2);
+  labelDotLine(s_v.change, WP_HEAD_W);
+  lv_obj_set_pos(s_v.change, WP_X, 26);
+  s_v.diff = wpLabel(box, "", UI_FONT_TITLE, UI_COL_INK_SOFT);
+  lv_obj_align(s_v.diff, LV_ALIGN_TOP_RIGHT, -WP_X_CLEAR, 26);
   uiPopupCloseX(box, [](lv_event_t *e) { logSD("BTN: WeightPopup -> Close"); closeWeightPopups(); }, NULL);
 
-  s_v.primary = wpButton(box, WP_X, WP_PRIMARY_Y, WP_INNER_W, WP_PRIMARY_H);
+  const int w = (WP_INNER_W - WP_GAP) / 2;
+  s_v.primary = wpButton(box, WP_X, WP_PRIMARY_Y, w, WP_PRIMARY_H);
   lv_obj_set_style_radius(s_v.primary, UI_RADIUS_BOX, 0);
-  s_v.main_lbl = wpLabel(s_v.primary, "", UI_FONT_ICON, UI_COL_OK_TEXT);
-  s_v.main_sub = wpLabel(s_v.primary, "", UI_FONT_CAPTION, UI_COL_OK_TEXT_2);
+  s_v.main_lbl = wpLabel(s_v.primary, "", UI_FONT_BODY, UI_COL_OK_TEXT);
+  s_v.main_sub = wpLabel(s_v.primary, "", UI_FONT_TITLE, UI_COL_OK_TEXT);
   lv_obj_add_event_cb(s_v.primary, wpPrimaryClicked, LV_EVENT_CLICKED, NULL);
+
+  s_v.bag_btn = wpButton(box, WP_X + w + WP_GAP, WP_PRIMARY_Y, w, WP_PRIMARY_H);
+  lv_obj_set_style_radius(s_v.bag_btn, UI_RADIUS_BOX, 0);
+  s_v.bag_lbl = wpLabel(s_v.bag_btn, "", UI_FONT_BODY, UI_COL_OK_TEXT);
+  s_v.bag_sub = wpLabel(s_v.bag_btn, "", UI_FONT_TITLE, UI_COL_OK_TEXT);
+  lv_obj_add_event_cb(s_v.bag_btn, wpPrimaryClicked, LV_EVENT_CLICKED, (void *)(intptr_t)1);
+  for (lv_obj_t *l : {s_v.main_lbl, s_v.main_sub, s_v.bag_lbl, s_v.bag_sub}) {
+    labelDotLine(l, w - 12);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  }
 }
 
 static void wpBuildSwitches(lv_obj_t *box) {
-  int y = WP_ROW_Y0;
-  if (bagInUse()) {
-    const WpSwitch s = wpSwitchRow(box, y, LV_SYMBOL_DRIVE, STR_WP_BAG_ROW);
-    s_v.bag_row = s.row; s_v.bag_sub = s.sub; s_v.bag_state = s.state;
-    lv_obj_add_event_cb(s.row, [](lv_event_t *e) {
-      s_bag_on = !s_bag_on;
-      logSDf("UI: weight popup -> bag %s", s_bag_on ? "on" : "off");
-      wpRefresh();
-    }, LV_EVENT_CLICKED, NULL);
-    y += WP_ROW_STEP;
-  }
+  const int y = WP_ROW_Y0;
   // A spool shown by its id is never weighed on its own, so the switch
   // would have nothing to switch.
   if (!idSpoolActive()) {
@@ -344,12 +382,11 @@ static void wpBuildBottom(lv_obj_t *box, int y) {
   lv_obj_add_event_cb(opt, [](lv_event_t *e) { wpShowOptions(); }, LV_EVENT_CLICKED, NULL);
 }
 
-// fresh: a new look at the pad. Coming back from Options keeps the reading
-// and the bag switch the user had set.
+// fresh: a new look at the pad. Coming back from Options keeps the reading.
 static void wpOpenLevel1(bool fresh) {
   if (fresh) {
     s_gross_g = scale_weight_g;
-    s_bag_on = false;
+    s_bag_g = bag_weight_g > 0.0f ? bag_weight_g : 0.0f;
     s_spool_id = sm_id;
   }
   closeWeightPopups();

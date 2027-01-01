@@ -245,7 +245,7 @@ static void tareActionRow(String& h) {
 }
 
 static void calibrateRow(String& h, const SettingDesc& s, const char* sub) {
-  h += F("<details class='orow-fold' id='cal-fold'");
+  h += F("<details class='fold' id='cal-fold'");
   rowMark(h, s);
   h += '>';
   rowStart(h, "summary", nullptr, s, sub);

@@ -169,12 +169,36 @@ static void scaleCacheStore(WebServer& srv, int slot, int code, const String& js
   }
 }
 
-static float currentNetWeight() {
+// As on the display: the net weight keeps the bag unless the user chooses
+// the button that subtracts it.
+static float currentNetWeight(bool subtractBag = false) {
   float tare = (sm_found || sm_archived) ? sm_spool_weight : g_spool_offset_g;
   if (tare < 0.0f) tare = 0.0f;
-  float net = scale_weight_g - tare - bag_weight_g;
+  float net = scale_weight_g - tare - (subtractBag ? bag_weight_g : 0.0f);
   if (net < 0.0f) net = 0.0f;
   return net;
+}
+
+// Reads the choice sent by the WebUI. An empty body means without the bag.
+static bool webBagChoice(WebServer& srv, bool& subtractBag) {
+  subtractBag = false;
+  const String body = srv.arg("plain");
+  if (body.length() == 0) return true;
+  JsonDocument doc;
+  if (deserializeJson(doc, body) != DeserializationError::Ok) {
+    srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+    return false;
+  }
+  subtractBag = doc["subtractBag"] | false;
+  if (subtractBag && bag_weight_g <= 0.0f) {
+    srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No bag weight set\"}");
+    return false;
+  }
+  if (!doc["spoolId"].isNull() && (doc["spoolId"] | 0) != sm_id) {
+    srv.send(409, "application/json", "{\"ok\":false,\"error\":\"The spool has changed\"}");
+    return false;
+  }
+  return true;
 }
 
 static String scaleLiveJson() {
@@ -190,6 +214,8 @@ static String scaleLiveJson() {
   doc["grossG"]       = roundf(scale_weight_g * 10.0f) / 10.0f;
   doc["netG"]         = roundf(currentNetWeight() * 10.0f) / 10.0f;
   doc["bagG"]         = roundf(bag_weight_g * 10.0f) / 10.0f;
+  doc["netBagG"]      = roundf(currentNetWeight(true) * 10.0f) / 10.0f;
+  doc["spoolOffsetG"] = roundf(g_spool_offset_g * 10.0f) / 10.0f;
   doc["autoWeight"]   = g_auto_weight;
   doc["tagPresent"]   = tag_present;
   doc["tagUid"]       = activeTagUid();
@@ -350,6 +376,20 @@ static String body() {
          "#ng-right.static{cursor:default}#ng-right.static:hover{transform:none}"
          "@media(max-width:740px){.ng-details{display:flex;flex-direction:column;align-items:stretch}}"
          ".ng-actions-r{flex-wrap:wrap;justify-content:flex-end;gap:8px 12px}"
+         ".ng-save-meta{margin-top:14px}.ng-save-meta[hidden],.ng-save-pair[hidden],#ng-bag-info[hidden]{display:none!important}"
+         ".ng-save-name{font-size:16px;font-weight:600;color:var(--ink);overflow-wrap:anywhere;margin-bottom:5px}"
+         ".ng-save-change{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:18px;color:var(--ink-2)}"
+         ".ng-save-change.warn,.ng-save-name.warn{color:var(--warn,#e6b450)}"
+         "#ng-bag-info{font-size:13px;color:var(--ink-soft);margin-top:6px}"
+         ".ng-save-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:16px 0 0;width:100%}"
+         ".ng-save-pair.single{grid-template-columns:minmax(0,1fr)}"
+         ".ng-save-pair>button{box-sizing:border-box;width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}"
+         ".ng-save-pair.single>button,#btn-save.hint{grid-column:1/-1}"
+         ".ng-save-pair .ng-save{margin-top:0;padding:10px 8px;border-radius:14px}"
+         ".ng-choice-label{display:block;font-size:13px;line-height:1.3}"
+         ".ng-choice-value{display:block;font-size:18px;font-weight:700;line-height:1.3;margin-top:3px}"
+         ".ng-choice-value.ng-nobag{font-size:12px;font-weight:400}"
+         "#wo-body .ng-save-pair,.ng-extra-choice{margin-bottom:12px}"
          "</style>");
 
   h += F("<div class='ng-stage'>"
@@ -395,10 +435,13 @@ static String body() {
   h += F("</span><span class='ng-stab' id='wt-stab'><i></i><span id='wt-stab-t'>---</span></span></div>"
          "<div class='ng-wt-val'><span id='wt-num'>---</span><small>g</small></div>"
          "<div class='ng-bar'><i id='wt-bar'></i></div>"
-         "<div class='ng-pct' id='wt-pct'>-- %</div></div>"
+         "<div class='ng-pct' id='wt-pct'>-- %</div>"
+         "<div id='ng-bag-info' hidden></div>"
+         "<div class='ng-save-meta' id='ng-save-meta' hidden></div></div>"
+         "<div class='ng-save-pair single' id='ng-save-pair'>"
          "<button type='button' class='ng-save' id='btn-save' disabled>");
   h += T(STR_SLIM_SAVE_WEIGHT);
-  h += F("</button></div>"
+  h += F("</button><button type='button' class='ng-save' id='btn-save-bag' hidden disabled></button></div>"
          "<div class='ng-fb'><span class='msg' id='sc-msg'></span></div></div></div>");
 
   // Context-dependent action panel directly BELOW the two cards (NO modal overlay)
@@ -532,7 +575,7 @@ function openMoreInfo(){
     +'<div class="row ng-tare-row"><span class="k">'+L.tareWLong+'</span><span class="v">'+tareCtrl+'</span><small class="ng-tare-hint">'+L.tareHint+'</small></div></div>'
     +'<div class="ng-actions ng-mi-actions">'
     +(D.canDried&&!D.archived?'<button type="button" class="quiet" onclick="doDried()">'+L.dried+'</button>':'')
-    +(D.archived?'<button type="button" onclick="doReactivate()">'+L.reactivate+'</button>':'')
+    +(D.archived?'<button type="button" id="dr-reactivate" onclick="doReactivate()">'+L.reactivate+'</button>':'')
     +(s.pageUrl?'<a class="quiet" style="text-decoration:none;display:inline-flex;align-items:center;padding:8px 14px;border-radius:10px;border:1px solid var(--line)" href="'+esc(s.pageUrl)+'" target="_blank" rel="noopener">'+esc(D.backendName||'Backend')+' &#8599;</a>':'')
     +'<div class="ng-actions-r">'
     +'<button type="button" class="quiet" onclick="doUnlink()">'+L.unlink+'</button>'
@@ -541,7 +584,10 @@ function openMoreInfo(){
   showDrawer('info',L.moreInfo+' · #'+s.id,html);
 }
 function doDried(){post('/api/scale/dried','').then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok)poll();});}
-function doReactivate(){post('/api/scale/reactivate','').then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok){closeDrawer();poll();}});}
+function doReactivate(inBag){
+if(typeof inBag!=='boolean'&&D&&askBagChoice('dr-reactivate',Number(D.netG),v=>doReactivate(v)))return;
+if(inBag===true&&!(D&&D.bagG>0))return;
+post('/api/scale/reactivate',bagPayload(inBag,true)).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok){closeDrawer();poll();}});}
 function doTareWeight(){const w=parseFloat(($('mi-tw')||{}).value||'');if(!isFinite(w)||w<0||w>2000){flash('dr-msg',WS.err,true,3000);return;}post('/api/scale/tare-weight',JSON.stringify({spoolWeight:w})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok)poll();});}
 function openLocPicker(){
   const box=$('mi-locbox');if(!box)return;
@@ -563,6 +609,56 @@ function openLocPicker(){
 }
 function saveLoc(loc){post('/api/scale/location',JSON.stringify({location:loc||''})).then(r=>{flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);if(r.ok){const b=$('mi-locbox');if(b)b.style.display='none';poll();}});}
 
+function bagText(en,de,fr){return L.archive==='Archivieren'?de:L.archive==='Archiver'?fr:en;}
+function bagGnum(v){return String(Math.round(Number(v)||0));}
+function bagChoiceHtml(inBag,base,bag,disabled,archived){
+ const label=inBag?bagText('Weighed in the bag','Im Beutel gewogen','Pesée dans le sachet')
+                  :bagText('Save without bag','Ohne Beutel speichern','Enregistrer sans sachet');
+ let value;
+ const none=inBag&&!(bag>0);
+ if(none)value=bagText('no bag weight set','kein Beutelgewicht','aucun poids de sachet');
+ else{
+   const v=Math.max(0,base-(inBag?bag:0));
+   if(archived)value=bagText('Reactivate','Reaktivieren','Réactiver')+': '+bagGnum(v)+' g';
+   else if(inBag)value=bagGnum(v)+' g';
+   else value=bagGnum(v)+' g';
+ }
+ return '<span class="ng-choice-label">'+esc(label)+'</span><span class="ng-choice-value'+(none?' ng-nobag':'')+'">'+esc(value)+'</span>';
+}
+function saveMetaHtml(d){
+ const s=d.spool;if(!s)return '';
+ const vendor=s.vendor||'';
+ return '<div class="ng-save-name">#'+Number(s.id)+'  '+esc(s.name||'')+(vendor?' - '+esc(vendor):'')+'</div>'
+   +'<div class="ng-save-change"><span>'+esc(d.backendName||'Backend')+'  '+bagGnum(s.remainingG)+' g → '+bagGnum(d.netG)+' g</span>'
+   +(d.archived?'':'<span>'+(Math.round(d.netG-s.remainingG)>=0?'+':'')+bagGnum(d.netG-s.remainingG)+' g</span>')+'</div>';
+}
+function bagPayload(inBag,spool){
+ const b={subtractBag:inBag===true};
+ if(spool&&D&&D.spool)b.spoolId=D.spool.id;
+ return JSON.stringify(b);
+}
+// Secondary actions that also record a weighed value offer the same choice
+// inline when a bag weight is configured.
+function askBagChoice(anchor,base,callback,measured){
+ if(measured===false||!D||!(D.bagG>0))return false;
+ const a=$(anchor);if(!a)return false;
+ document.querySelectorAll('.ng-extra-choice').forEach(e=>e.remove());
+ const box=document.createElement('div');
+ box.className='ng-save-pair ng-extra-choice';
+ [false,true].forEach(inBag=>{
+   const b=document.createElement('button');b.type='button';
+   b.innerHTML=bagChoiceHtml(inBag,base,Number(D.bagG),false,false);
+   b.addEventListener('click',()=>{box.remove();callback(inBag);});
+   box.appendChild(b);
+ });
+ const parent=a.parentElement;
+ if(parent&&parent.classList.contains('ng-actions'))parent.insertAdjacentElement('afterend',box);
+ else a.insertAdjacentElement('afterend',box);
+ a.addEventListener('focus',()=>{}, {once:true});
+ box.scrollIntoView({behavior:'smooth',block:'nearest'});
+ return true;
+}
+
 let weightKey='',weightSpool=0;
 function openWeightOpts(){
   const visible=D&&D.recognized&&D.hasSpool&&D.spool&&!(D.liftedMs>0);
@@ -572,12 +668,15 @@ function openWeightOpts(){
     weightKey='';weightSpool=0;return;
   }
   const saveDisabled=!(D.scaleFitted&&D.scaleReady&&D.stable);
-  const html='<div class="rows" style="margin-bottom:12px">'
+  const html='<div class="ng-save-meta" style="margin-top:0">'+saveMetaHtml(D)+'</div>'
+    +'<div class="ng-save-pair">'
+    +'<button type="button" id="wo-save" onclick="doSave(false)"'+(saveDisabled?' disabled':'')+'>'+bagChoiceHtml(false,Number(D.netG),Number(D.bagG||0),saveDisabled,false)+'</button>'
+    +'<button type="button" id="wo-save-bag" onclick="doSave(true)"'+(saveDisabled||!(D.bagG>0)?' disabled':'')+'>'+bagChoiceHtml(true,Number(D.netG),Number(D.bagG||0),saveDisabled,false)+'</button></div>'
+    +'<div class="rows" style="margin-bottom:12px">'
     +'<div class="row"><span class="k">'+L.bagW+'</span><span class="v">'+Math.round(D.bagG||0)+' g</span></div>'
     +'<div class="row"><span class="k">'+L.autoW+'</span><span class="v">'+(D.autoWeight?L.on:L.off)+'</span></div></div>'
     +'<div class="ng-actions">'
-    +'<button type="button" id="wo-save" onclick="doSave()"'+(saveDisabled?' disabled':'')+'>'+L.save+'</button>'
-    +'<button type="button" class="quiet" onclick="doFull()">'+L.full+'</button>'
+    +'<button type="button" class="quiet" id="wo-full" onclick="doFull()">'+L.full+'</button>'
     +'<button type="button" class="quiet" onclick="doTare()">'+L.tare+'</button>'
     +'<div class="ng-actions-r"><button type="button" class="quiet" onclick="doArchive()">'+L.archive+'</button></div></div>';
   if(weightSpool!==D.spool.id){$('wo-msg').textContent='';weightSpool=D.spool.id;}
@@ -893,12 +992,16 @@ function renderSpoolChoice(){
   spSet(spTitleForChoice(),h);
 }
 function spTitleForChoice(){return SP_BY_ID?L.copyId:spTitle();}
-async function doCopySpool(){
+async function doCopySpool(inBag){
   const s=SP_CHOSEN;if(!s)return;
   const btn=$('cp-go');if(btn&&btn.disabled)return;
+  if(typeof inBag!=='boolean'&&D){
+    const t=Number($('cp-sw').value)||Number(D.spoolOffsetG)||0;
+    if(askBagChoice('cp-go',Number(D.grossG)-t,v=>doCopySpool(v),!!(D.scaleFitted&&D.scaleReady)))return;
+  }
   if(btn)btn.disabled=true;
   const uid=(D&&D.tagUid)||'';
-  const body={filamentId:s.filamentId||0,templateSpoolId:s.id,initialWeight:Number($('cp-wt').value)||1000,spoolWeight:Number($('cp-sw').value)||0,price:0,uid:uid};
+  const body={filamentId:s.filamentId||0,templateSpoolId:s.id,initialWeight:Number($('cp-wt').value)||1000,spoolWeight:Number($('cp-sw').value)||0,price:0,uid:uid,subtractBag:inBag===true};
   const r=await post('/api/scale/create',JSON.stringify(body));
   if(btn)btn.disabled=false;
   if(r.ok){flash('sc-msg',WS.ok,false,4000);closeDrawer();poll();}
@@ -1034,11 +1137,12 @@ function pickDbEntry(idx){
     +'<div class="field"><label>'+L.tareW+' (g)</label><input type="number" id="db-tare" min="0" value="'+sw+'"></div></div>'
     +'<button type="button" id="db-go" onclick="doDbCreate()">'+L.create+'</button>';
 }
-function doDbCreate(){
+function doDbCreate(inBag){
   if(!FDB_E)return;
   const wt=+$('db-wt').value||1000,sw=+$('db-tare').value||0;
+  if(typeof inBag!=='boolean'&&D&&askBagChoice('db-go',Number(D.grossG)-sw,v=>doDbCreate(v),!!(D.scaleFitted&&D.scaleReady&&D.grossG>=15)))return;
   const btn=$('db-go');if(btn)btn.disabled=true;
-  post('/api/scale/fdb-create',JSON.stringify({maker:FDB_M,material:FDB_MAT,idx:FDB_E.idx,initialWeight:wt,spoolWeight:sw})).then(r=>{
+  post('/api/scale/fdb-create',JSON.stringify({maker:FDB_M,material:FDB_MAT,idx:FDB_E.idx,initialWeight:wt,spoolWeight:sw,subtractBag:inBag===true})).then(r=>{
     if(btn)btn.disabled=false;
     flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);
     if(r.ok){closeDrawer();poll();}
@@ -1046,8 +1150,10 @@ function doDbCreate(){
 }
 
 function doTare(){post('/api/scale/tare','').then(r=>{flash('sc-msg',r.ok?L.tareOk:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,3500);poll();});}
-function doSave(){if(!D||!D.hasSpool||!D.scaleFitted||!D.scaleReady||!D.stable)return;post('/api/scale/save','').then(r=>{flash('sc-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);poll();});}
-function doFull(){post('/api/scale/full','').then(r=>{flash('wo-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);poll();});}
+function doSave(inBag){if(!D||!D.hasSpool||!D.scaleFitted||!D.scaleReady||!D.stable)return;if(inBag===true&&!(D.bagG>0))return;post('/api/scale/save',bagPayload(inBag,true)).then(r=>{flash('sc-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);poll();});}
+function doFull(inBag){
+if(typeof inBag!=='boolean'&&D&&askBagChoice('wo-full',Number(D.netG),v=>doFull(v)))return;
+post('/api/scale/full',bagPayload(inBag,true)).then(r=>{flash('wo-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);poll();});}
 let destructivePending=false;
 function askArchiveTag(text,release,keep,cancel){
   if(typeof ASK!=='undefined'&&ASK&&ASK.done)ASK.done(false);
@@ -1139,7 +1245,9 @@ async function doAssignId(id){
   }
   done(r);
 }
-function doCreate(){if(!PICK_F){flash('dr-msg',WS.err,true,3000);return;}const wt=+$('cr-wt').value||1000,sw=+$('cr-tare').value||0,pr=+$('cr-pr').value||0;const btn=$('cr-go');if(btn)btn.disabled=true;post('/api/scale/create',JSON.stringify({filamentId:PICK_F.id||0,templateSpoolId:PICK_F.tpl||0,initialWeight:wt,spoolWeight:sw,price:pr})).then(r=>{if(btn)btn.disabled=false;flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
+function doCreate(inBag){if(!PICK_F){flash('dr-msg',WS.err,true,3000);return;}const wt=+$('cr-wt').value||1000,sw=+$('cr-tare').value||0,pr=+$('cr-pr').value||0;
+if(typeof inBag!=='boolean'&&D&&askBagChoice('cr-go',Number(D.grossG)-(sw>0?sw:Number(D.spoolOffsetG)||0),v=>doCreate(v),!!(D.scaleFitted&&D.scaleReady)))return;
+const btn=$('cr-go');if(btn)btn.disabled=true;post('/api/scale/create',JSON.stringify({filamentId:PICK_F.id||0,templateSpoolId:PICK_F.tpl||0,initialWeight:wt,spoolWeight:sw,price:pr,subtractBag:inBag===true})).then(r=>{if(btn)btn.disabled=false;flash('dr-msg',r.ok?WS.ok:(r.d&&r.d.error?r.d.error:WS.err),!r.ok,4000);if(r.ok){closeDrawer();poll();}});}
 function doClearLifted(){post('/api/scale/clear','').then(()=>{closeDrawer();poll();});}
 
 function hidePick(){
@@ -1270,15 +1378,26 @@ function renderScale(d,st){
   let pct=0;if(st==='spool'&&d.spool.totalG>0){pct=Math.max(0,Math.min(100,Math.round(d.netG*100/d.spool.totalG)));}
   $('wt-bar').style.width=(st==='spool'&&wtReady?pct:0)+'%';
   $('wt-pct').textContent=(st==='spool'&&wtReady)?(pct+' %'):'-- %';
-  const sb=$('btn-save');
+  const sb=$('btn-save'),bb=$('btn-save-bag');
+  const bagInfo=$('ng-bag-info'),meta=$('ng-save-meta'),pair=$('ng-save-pair');
+  bagInfo.hidden=!(st==='spool'&&wtReady&&d.bagG>0);
+  if(!bagInfo.hidden)bagInfo.textContent=bagText('Without bag','Ohne Beutel','Sans sachet')+' (-'+bagGnum(d.bagG)+' g): '+bagGnum(d.netBagG)+' g';
+  meta.hidden=st!=='spool';
+  pair.classList.toggle('single',st!=='spool');
+  bb.hidden=st!=='spool';
   if(st==='spool'){
+    const mh=saveMetaHtml(d);if(meta.innerHTML!==mh)meta.innerHTML=mh;
     sb.disabled=!wtReady||!d.stable;
-    sb.textContent=L.saveLbl;
+    bb.disabled=sb.disabled||!(d.bagG>0);
+    const h1=bagChoiceHtml(false,Number(d.netG),Number(d.bagG||0),sb.disabled,!!d.archived);
+    const h2=bagChoiceHtml(true,Number(d.netG),Number(d.bagG||0),bb.disabled,!!d.archived);
+    if(sb.innerHTML!==h1)sb.innerHTML=h1;
+    if(bb.innerHTML!==h2)bb.innerHTML=h2;
     sb.classList.remove('hint');
   }else{
     // Only clicking this "Tap to Tare" button triggers tare (not the whole card)
     sb.disabled=!wtReady;
-    sb.textContent=L.tapTare;
+    if(sb.textContent!==L.tapTare||sb.children.length)sb.textContent=L.tapTare;
     sb.classList.add('hint');
   }
 }
@@ -1290,8 +1409,13 @@ $('ng-lift-b').addEventListener('click',doClearLifted);
 $('btn-save').addEventListener('click',e=>{
   e.stopPropagation();
   const st=stateOf(D);
-  if(st==='spool')doSave();
+  if(st==='spool'){if(D.archived)doReactivate(false);else doSave(false);}
   else doTare();
+});
+$('btn-save-bag').addEventListener('click',e=>{
+  e.stopPropagation();
+  if(!D||stateOf(D)!=='spool'||!(D.bagG>0))return;
+  if(D.archived)doReactivate(true);else doSave(true);
 });
 $('ng-left').addEventListener('click',()=>{
   const st=stateOf(D);
@@ -1370,7 +1494,9 @@ static void routes(WebServer &srv) {
       srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No spool selected\"}");
       return;
     }
-    const float net = currentNetWeight();
+    bool subtractBag = false;
+    if (!webBagChoice(srv, subtractBag)) return;
+    const float net = currentNetWeight(subtractBag);
     const int code = patchSpoolmanWeight(net, true);
     if (code >= 200 && code < 300) {
       mainScreenWeightSaved();
@@ -1386,7 +1512,9 @@ static void routes(WebServer &srv) {
       srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No spool selected\"}");
       return;
     }
-    const float net = currentNetWeight();
+    bool subtractBag = false;
+    if (!webBagChoice(srv, subtractBag)) return;
+    const float net = currentNetWeight(subtractBag);
     patchInitialWeight(net);
     patchSpoolmanWeight(net, true);
     mainScreenWeightSaved();
@@ -1743,6 +1871,10 @@ static void routes(WebServer &srv) {
       srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
       return;
     }
+    if ((doc["subtractBag"] | false) && bag_weight_g <= 0.0f) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No bag weight set\"}");
+      return;
+    }
     const char *maker = doc["maker"] | "";
     const char *mat   = doc["material"] | "";
     const int idx     = doc["idx"] | -1;
@@ -1769,7 +1901,7 @@ static void routes(WebServer &srv) {
     vals.label_weight  = (int)roundf((initW > 0.0f) ? initW : 1000.0f);
     vals.chosen_tare_g = (int)roundf((spW >= 0.0f) ? spW : 0.0f);
     if (scale_ready && scale_weight_g >= ID_SPOOL_LOAD_MIN_G) {
-      float rem = scale_weight_g - (float)vals.chosen_tare_g - bag_weight_g;
+      float rem = scale_weight_g - (float)vals.chosen_tare_g - ((doc["subtractBag"] | false) ? bag_weight_g : 0.0f);
       if (rem < 0.0f) rem = 0.0f;
       vals.remaining = rem;
     } else {
@@ -1895,6 +2027,10 @@ static void routes(WebServer &srv) {
       srv.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
       return;
     }
+    if ((doc["subtractBag"] | false) && bag_weight_g <= 0.0f) {
+      srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No bag weight set\"}");
+      return;
+    }
     const int fid    = doc["filamentId"] | 0;
     const int tplId  = doc["templateSpoolId"] | 0;
     const float initW  = doc["initialWeight"] | 1000.0f;
@@ -1915,7 +2051,7 @@ static void routes(WebServer &srv) {
     float rem = initW;
     if (scale_ready) {
       const float tare = spoolW > 0.0f ? spoolW : g_spool_offset_g;
-      rem = scale_weight_g - tare - bag_weight_g;
+      rem = scale_weight_g - tare - ((doc["subtractBag"] | false) ? bag_weight_g : 0.0f);
       if (rem < 0.0f) rem = 0.0f;
     }
     const int code = backendCreateSpool(cfg_spoolman_base, tplId, fid, initW, spoolW, rem, &newId, 8000);
@@ -2041,7 +2177,9 @@ static void routes(WebServer &srv) {
       srv.send(409, "application/json", "{\"ok\":false,\"error\":\"No archived spool\"}");
       return;
     }
-    if (!reactivateSpool(currentNetWeight())) {
+    bool subtractBag = false;
+    if (!webBagChoice(srv, subtractBag)) return;
+    if (!reactivateSpool(currentNetWeight(subtractBag))) {
       srv.send(502, "application/json", "{\"ok\":false,\"error\":\"Reactivate failed\"}");
       return;
     }
