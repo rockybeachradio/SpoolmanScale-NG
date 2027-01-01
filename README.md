@@ -6,6 +6,9 @@ Details about everything added or improved can be found below and in the release
 The maintainer has tested **SpoolmanScale NG** with **FilaMan** as the backend and the **NG** layout.<br>
 <br>
 
+**Works without a display:** thanks to the new **Scale** tab in the WebUI, the scale can be operated completely from a web browser – a display is optional. The **Scale** tab mirrors the display's main screen (live weight, Tare, Save, spool details, link / create / copy spools), and everything else is in **Settings**, including guided calibration (**Settings › Spools & scale › Calibration**), tare, backend setup, updates, and backup & restore.<br>
+<br>
+
 Upstream mirror branch: `upstream` – tracks `Niko11111/SpoolmanScale` (`main`) 1:1 so new upstream releases can be merged cleanly into `main`.<br>
 <br>
 
